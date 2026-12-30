@@ -341,21 +341,21 @@ export default function App() {
             <>
               <section className="relative mb-8 overflow-hidden bg-[#142B45] text-white" aria-labelledby="hero-heading">
                 <div className="relative z-10 mx-auto grid max-w-[1280px] items-center gap-8 px-6 pt-10 pb-16 lg:grid-cols-12 lg:px-10 lg:pt-12 lg:pb-24">
-                  <div className="lg:col-span-7 space-y-4">
+                  <div className="lg:col-span-6 space-y-4">
                     <div className="inline-block border-l-4 border-[#E58A26] pl-3 text-xs font-semibold uppercase tracking-wider text-slate-200">
                       JanSetu – Citizen Grievance Redressal Platform
                     </div>
-                    <h1 id="hero-heading" className="font-display text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+                    <h1 id="hero-heading" className="font-display text-[34px] font-bold leading-[1.12] tracking-[-0.02em] text-white sm:text-[42px] lg:text-[52px]">
                       Connecting Citizens with Better Governance
                     </h1>
-                    <p className="text-base font-medium text-[#E58A26] sm:text-lg">
+                    <p className="text-base font-medium leading-relaxed text-[#E58A26] sm:text-lg">
                       One Platform. Every Civic Concern. Transparent Resolution.
                     </p>
                     <div className="flex flex-wrap gap-3 pt-2">
                       <button
                         type="button"
                         onClick={() => document.getElementById('complaint-input')?.focus()}
-                        className="bg-[#E58A26] px-5 py-2.5 text-xs font-bold text-[#142B45] hover:bg-[#d47b19]"
+                        className="bg-[#E58A26] px-5 py-2.5 text-[15px] font-bold text-[#142B45] hover:bg-[#d47b19] sm:text-base"
                       >
                         Register a Complaint
                       </button>
@@ -366,14 +366,14 @@ export default function App() {
                         el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         el?.focus();
                       }}
-                        className="border border-white/60 bg-transparent px-5 py-2.5 text-xs font-semibold text-white hover:bg-white/10"
+                        className="border border-white/60 bg-transparent px-5 py-2.5 text-[15px] font-semibold text-white hover:bg-white/10 sm:text-base"
                       >
                         Track Your Complaint
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex justify-center lg:col-span-5 lg:justify-end">
+                  <div className="flex justify-center lg:col-span-6 lg:justify-end">
                     <CitizenBridgeIllustration />
                   </div>
                 </div>

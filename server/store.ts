@@ -64,6 +64,9 @@ import { applyEscalationTransition } from './escalationEngine';
 import { assessEvidence } from './evidenceVerifier';
 import { analyzeRecurringHotspots } from './hotspotAnalyzer';
 import { evaluateLocalRule, type PolicySnapshot } from './policySnapshotLoader';
+import { assignEligibleOfficer, validateAndRouteClassification } from './departmentRouter';
+import { normalizeIndianMobile, sendExternalNotification } from './externalNotifier';
+import { calculatePriorityDeadlineIso } from './escalationEngine';
 import {
   canResolveParentTicket,
   createTask,
@@ -215,6 +218,30 @@ export class GrievanceStore {
       event_key: params.eventKey,
     };
     this.db.citizen_notifications = [notif, ...list];
+
+    const citizen = (this.db.citizens ?? []).find((c) => c.citizen_id === params.citizenId);
+    const mobile = citizen?.mobile ? normalizeIndianMobile(citizen.mobile) : null;
+    if (mobile) {
+      void sendExternalNotification({
+        eventKey: params.eventKey,
+        ticketRef: params.ticketRef,
+        channel: 'sms',
+        recipient: mobile,
+        subject: params.title,
+        body: `${params.title}: ${params.explanation}`,
+      }).catch(() => undefined);
+    }
+    if (citizen?.email && citizen.email.includes('@')) {
+      void sendExternalNotification({
+        eventKey: params.eventKey,
+        ticketRef: params.ticketRef,
+        channel: 'email',
+        recipient: citizen.email,
+        subject: params.title,
+        body: `${params.title}\n\n${params.explanation}`,
+      }).catch(() => undefined);
+    }
+
     return notif;
   }
 
@@ -513,6 +540,24 @@ export class GrievanceStore {
       if (emailMatches && passwordMatches) {
         return { ok: true, email: expectedEmail };
       }
+    }
+    this.ensureOfficersSeeded();
+    const subAccount = this.departmentOfficers.find(
+      (o) => o.email.toLowerCase() === cleanEmail && o.available && (o as unknown as { password_hash?: string }).password_hash,
+    ) as (import('../src/core/types').DepartmentOfficerProfile & { password_hash?: string }) | undefined;
+    if (subAccount?.password_hash) {
+      const isScrypt = subAccount.password_hash.includes(':');
+      const matched = isScrypt
+        ? verifyPassword(password, subAccount.password_hash)
+        : timingSafeEqualHex(sha256Hex(password), subAccount.password_hash);
+      if (matched) {
+        if (!isScrypt) {
+          subAccount.password_hash = hashPassword(password);
+        }
+        return { ok: true, email: subAccount.email };
+      }
+    }
+    if (envPassword.length > 0) {
       return { ok: false };
     }
 
@@ -1387,8 +1432,51 @@ export class GrievanceStore {
       ? evaluateLocalRule(category.category_id, resolvedTaluka, activeSnap.local_rules)
       : null;
     const effectiveDeptId = localRule?.department_id ?? category.department_id;
+    const routingDecision = validateAndRouteClassification(
+      {
+        issueType: category.category_name,
+        departmentId: effectiveDeptId,
+        severity: draft.urgency === 'critical' ? 'CRITICAL' : draft.urgency === 'high' ? 'HIGH' : draft.urgency === 'low' ? 'LOW' : 'MEDIUM',
+        urgency: draft.urgency === 'critical' ? 'URGENT' : draft.urgency === 'high' ? 'HIGH' : draft.urgency === 'low' ? 'LOW' : 'MEDIUM',
+        confidence: draft.confidence ?? 0.85,
+        requiresClarification: Boolean(draft.category_unknown || draft.taluka_unknown),
+        missingInformation: draft.missing_details ?? [],
+        summary: draft.ai_summary || draft.description,
+        reason: 'Routed via approved department mapping.',
+      },
+      this.departments,
+    );
+    const routedDeptId = routingDecision.assignedDepartmentId ?? effectiveDeptId;
     const department =
-      this.departments.find((d) => d.department_id === effectiveDeptId) ?? this.departments[0];
+      this.departments.find((d) => d.department_id === routedDeptId) ?? this.departments[0];
+    const deptOfficers: import('../src/core/types').DepartmentOfficerProfile[] = [
+      {
+        officer_id: `OFF-${department.department_id}-1`,
+        name: department.head_officer,
+        email: `${department.department_id.toLowerCase()}@jansetu.gov.in`,
+        department_id: department.department_id,
+        role: 'department_officer',
+        wards: [resolvedTaluka],
+        expertise_categories: [category.category_id],
+        available: true,
+        active_workload: this.db.tickets.filter((t) => t.department_id === department.department_id && t.status !== 'resolved' && t.status !== 'auto_resolved').length,
+      },
+    ];
+    const officerAssign = !routingDecision.requiresReview
+      ? assignEligibleOfficer(department.department_id, resolvedTaluka, category.category_id, deptOfficers)
+      : { officer: null, reason: 'Held in classification review queue.' };
+    const priorityKey =
+      draft.urgency === 'critical'
+        ? 'CRITICAL'
+        : draft.urgency === 'high'
+          ? 'HIGH'
+          : draft.urgency === 'low'
+            ? 'LOW'
+            : 'MEDIUM';
+    const priorityDeadlineIso = calculatePriorityDeadlineIso(
+      priorityKey,
+      Date.parse(opts.createdAtIso) || Date.now(),
+    );
     const trackingCode = opts.generateTrackingCode ? generateTrackingCode() : undefined;
 
     if (draft.ai_recommended_category_id && draft.ai_recommended_category_id !== category.category_id) {
@@ -1611,6 +1699,8 @@ export class GrievanceStore {
 
     const ticket: Ticket = {
       ref_number: refNumber,
+      latitude: typeof draft.latitude === 'number' && Number.isFinite(draft.latitude) ? draft.latitude : undefined,
+      longitude: typeof draft.longitude === 'number' && Number.isFinite(draft.longitude) ? draft.longitude : undefined,
       citizen_id: isAnonymous ? undefined : opts.citizenId,
       submission_mode: isAnonymous ? 'anonymous' : (opts.submissionMode ?? (opts.citizenId ? 'registered' : 'anonymous')),
       idempotency_key: draft.idempotency_key,
@@ -2280,6 +2370,211 @@ export class GrievanceStore {
 
     await this.persist({ delta: { ticketRefs: [ticket.ref_number] } });
     return { ok: true, ticket };
+  }
+
+  public canOfficerAccessTicket(email: string, ticket: Ticket): boolean {
+    const ctx = this.getOfficerContext(email);
+    if (ctx.role === 'central_admin' || ctx.role === 'super_admin') return true;
+    if (ctx.role === 'department_admin') {
+      return Boolean(ctx.department_id && ticket.department_id === ctx.department_id);
+    }
+    if (ctx.role === 'department_officer') {
+      if (!ctx.department_id || ticket.department_id !== ctx.department_id) return false;
+      const off = this.departmentOfficers.find((o) => o.email.toLowerCase() === email.trim().toLowerCase());
+      const assigned = (ticket.assigned_officer ?? '').trim().toLowerCase();
+      return Boolean(off && assigned && (assigned === off.name.toLowerCase() || assigned === off.email.toLowerCase()));
+    }
+    return false;
+  }
+
+  public getOfficerContext(email: string): { role: import('../src/core/types').UserRole; department_id: string | null } {
+    const normalized = email.trim().toLowerCase();
+    const envAdminEmail = (process.env.OFFICER_ADMIN_EMAIL || '').trim().toLowerCase();
+    if (
+      (this.db.officer_auth?.email && this.db.officer_auth.email.toLowerCase() === normalized) ||
+      (envAdminEmail && envAdminEmail === normalized)
+    ) {
+      return { role: 'central_admin', department_id: null };
+    }
+    this.ensureOfficersSeeded();
+    const off = this.departmentOfficers.find((o) => o.email.toLowerCase() === normalized);
+    if (off) {
+      return { role: off.role, department_id: off.department_id };
+    }
+    return { role: 'department_officer', department_id: null };
+  }
+
+  public listDepartments() {
+    return this.departments.map((d) => ({
+      ...d,
+      ...this.getDepartmentDashboardStats(d.department_id),
+    }));
+  }
+
+  public createDepartment(input: { department_id: string; department_name: string; description?: string; head_officer?: string }) {
+    if (this.departments.some((d) => d.department_id === input.department_id)) {
+      throw new Error(`Department ${input.department_id} already exists.`);
+    }
+    const dept = {
+      department_id: input.department_id,
+      department_name: input.department_name,
+      head_officer: input.head_officer || 'Department Head',
+      talukas_covered: [],
+      contact_email: `${input.department_id.toLowerCase()}@jansetu.gov.in`,
+      whatsapp_number: '',
+      webhook_endpoint: '',
+      escalation_tier: 1,
+      active: true,
+      description: input.description || '',
+    } as unknown as import('../src/core/types').Department;
+    this.departments.push(dept);
+    return dept;
+  }
+
+  public updateDepartment(departmentId: string, patch: { department_name?: string; active?: boolean; description?: string }) {
+    const dept = this.departments.find((d) => d.department_id === departmentId) as (import('../src/core/types').Department & { active?: boolean; description?: string }) | undefined;
+    if (!dept) throw new Error(`Department ${departmentId} not found.`);
+    if (patch.department_name !== undefined) dept.department_name = patch.department_name;
+    if (patch.active !== undefined) dept.active = patch.active;
+    if (patch.description !== undefined) dept.description = patch.description;
+    return dept;
+  }
+
+  private departmentOfficers: import('../src/core/types').DepartmentOfficerProfile[] = [];
+
+  private ensureOfficersSeeded() {
+    if (this.departmentOfficers.length > 0) return;
+    this.departmentOfficers = this.departments.map((d) => ({
+      officer_id: `OFF-${d.department_id}-1`,
+      name: d.head_officer,
+      email: `${d.department_id.toLowerCase()}@jansetu.gov.in`,
+      department_id: d.department_id,
+      role: 'department_officer',
+      wards: [],
+      expertise_categories: [],
+      available: true,
+      active_workload: this.db.tickets.filter((t) => t.department_id === d.department_id && t.status !== 'resolved' && t.status !== 'auto_resolved').length,
+    }));
+  }
+
+  public listDepartmentOfficers(departmentId?: string) {
+    this.ensureOfficersSeeded();
+    return departmentId
+      ? this.departmentOfficers.filter((o) => o.department_id === departmentId)
+      : this.departmentOfficers;
+  }
+
+  public createDepartmentOfficer(input: {
+    name: string;
+    email: string;
+    department_id: string;
+    role: 'department_officer' | 'department_admin';
+    password?: string;
+    wards?: string[];
+  }) {
+    this.ensureOfficersSeeded();
+    const cleanEmail = input.email.trim().toLowerCase();
+    if (!this.departments.some((d) => d.department_id === input.department_id)) {
+      throw new Error(`Department ${input.department_id} does not exist.`);
+    }
+    if (
+      this.db.officer_auth?.email?.toLowerCase() === cleanEmail ||
+      this.departmentOfficers.some((o) => o.email.toLowerCase() === cleanEmail)
+    ) {
+      throw new Error(`Account with email ${cleanEmail} already exists.`);
+    }
+    const rawPassword = input.password && input.password.trim().length >= 8
+      ? input.password.trim()
+      : `JanSetu@${crypto.randomBytes(6).toString('hex')}`;
+    const officer = {
+      officer_id: `OFF-${Date.now().toString(36).toUpperCase()}`,
+      name: input.name,
+      email: cleanEmail,
+      department_id: input.department_id,
+      role: input.role,
+      wards: input.wards ?? [],
+      expertise_categories: [],
+      available: true,
+      active_workload: 0,
+      password_hash: hashPassword(rawPassword),
+    };
+    this.departmentOfficers.push(officer);
+    const { password_hash: _omit, ...safeOfficer } = officer;
+    return safeOfficer;
+  }
+
+  public updateDepartmentOfficer(officerId: string, patch: { available?: boolean; department_id?: string; name?: string }) {
+    this.ensureOfficersSeeded();
+    const officer = this.departmentOfficers.find((o) => o.officer_id === officerId);
+    if (!officer) throw new Error(`Officer ${officerId} not found.`);
+    if (patch.department_id !== undefined) {
+      if (!this.departments.some((d) => d.department_id === patch.department_id)) {
+        throw new Error(`Department ${patch.department_id} does not exist.`);
+      }
+      officer.department_id = patch.department_id;
+    }
+    if (patch.available !== undefined) officer.available = patch.available;
+    if (patch.name !== undefined) officer.name = patch.name;
+    return officer;
+  }
+
+  public assignTicketToDepartmentAndOfficer(refNumber: string, departmentId: string, officerId: string, actorEmail: string) {
+    this.ensureOfficersSeeded();
+    const ticket = this.getTicket(refNumber);
+    if (!ticket) throw new Error(`Ticket ${refNumber} not found.`);
+    const dept = this.departments.find((d) => d.department_id === departmentId);
+    if (!dept) throw new Error(`Department ${departmentId} not found.`);
+    const officer = this.departmentOfficers.find((o) => o.officer_id === officerId);
+    if (!officer) throw new Error(`Officer ${officerId} not found.`);
+    if (officer.department_id !== departmentId) {
+      throw new Error(`Cross-department assignment denied: officer ${officer.name} belongs to ${officer.department_id}, not ${departmentId}.`);
+    }
+    if (!officer.available) {
+      throw new Error(`Officer ${officer.name} is currently inactive/unavailable.`);
+    }
+    ticket.department_id = dept.department_id;
+    ticket.department_name = dept.department_name;
+    ticket.assigned_officer = officer.name;
+    ticket.updated_at = new Date().toISOString();
+    officer.active_workload += 1;
+    this.db.audit_logs.unshift({
+      audit_id: `AUD-ASN-${Date.now().toString(36).toUpperCase()}`,
+      ticket_ref: ticket.ref_number,
+      actor: 'HUMAN_OFFICER',
+      actor_name: actorEmail,
+      model: 'central-admin-assignment',
+      confidence: 1,
+      timestamp: ticket.updated_at,
+      action: 'OFFICER_ASSIGNMENT',
+      reasoning: `Assigned ${ticket.ref_number} to ${dept.department_name} (${dept.department_id}) -> ${officer.name} (${officer.officer_id}).`,
+    });
+    void this.persist();
+    return ticket;
+  }
+
+  public getDepartmentDashboardStats(departmentId: string) {
+    const deptTickets = this.db.tickets.filter((t) => t.department_id === departmentId);
+    const nowMs = Date.now();
+    return {
+      department_id: departmentId,
+      total: deptTickets.length,
+      new_count: deptTickets.filter((t) => t.status === 'open').length,
+      pending: deptTickets.filter((t) => t.status === 'open' || t.status === 'escalated' || t.status === 'human_review_hold').length,
+      in_progress: deptTickets.filter((t) => t.status === 'in_progress').length,
+      resolved: deptTickets.filter((t) => t.status === 'resolved' || t.status === 'auto_resolved').length,
+      overdue: deptTickets.filter((t) => t.escalation_deadline_at && Date.parse(t.escalation_deadline_at) < nowMs && t.status !== 'resolved' && t.status !== 'auto_resolved').length,
+      high_priority: deptTickets.filter((t) => t.urgency === 'high' || t.urgency === 'critical').length,
+    };
+  }
+
+  public getCentralDashboardStats() {
+    return {
+      departments: this.departments.map((d) => ({
+        department_name: d.department_name,
+        ...this.getDepartmentDashboardStats(d.department_id),
+      })),
+      total_tickets: this.db.tickets.length,
+    };
   }
 
   private getCategoryEscalationHours(categoryId: string): number | undefined {

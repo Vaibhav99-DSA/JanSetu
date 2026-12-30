@@ -12,6 +12,22 @@ export function resolveTierOwner(department: Department | undefined, ticket: Tic
   return `${deptName} Senior Officer`;
 }
 
+export const DEFAULT_PRIORITY_SLA_HOURS: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number> = {
+  CRITICAL: 4,
+  HIGH: 24,
+  MEDIUM: 72,
+  LOW: 168,
+};
+
+export function calculatePriorityDeadlineIso(
+  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+  nowMs = Date.now(),
+  customTargets?: Partial<Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number>>,
+): string {
+  const hours = customTargets?.[priority] ?? DEFAULT_PRIORITY_SLA_HOURS[priority];
+  return new Date(nowMs + hours * 3_600_000).toISOString();
+}
+
 export function calculateTierDeadlineIso(
   tier: 1 | 2 | 3,
   slaDays: number,

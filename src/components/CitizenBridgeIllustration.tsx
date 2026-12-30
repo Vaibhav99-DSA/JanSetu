@@ -8,178 +8,193 @@ import React from 'react';
 export const CitizenBridgeIllustration: React.FC<{ className?: string }> = ({ className = '' }) => {
   return (
     <div
-      className={`relative w-full max-w-[440px] rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#1A3554]/90 via-[#142B45]/95 to-[#0F2238]/95 p-4 shadow-2xl backdrop-blur-sm ${className}`}
+      className={`relative w-full max-w-[600px] select-none ${className}`}
       role="img"
       aria-label="Illustration of JanSetu bridging citizens and government departments for transparent grievance resolution"
     >
       <svg
-        viewBox="0 0 460 280"
+        viewBox="0 0 540 270"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="h-auto w-full"
+        className="h-auto w-full overflow-visible"
       >
         <defs>
-          <linearGradient id="bridgeArchGrad" x1="60" y1="175" x2="400" y2="175" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#38BDF8" />
-            <stop offset="50%" stopColor="#2DD4BF" />
-            <stop offset="100%" stopColor="#38BDF8" />
+          <linearGradient id="jsBridgeArch" x1="90" y1="180" x2="450" y2="180" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#29B6F6" />
+            <stop offset="50%" stopColor="#26A69A" />
+            <stop offset="100%" stopColor="#29B6F6" />
           </linearGradient>
-          <linearGradient id="deckGrad" x1="40" y1="195" x2="420" y2="195" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#E0F2FE" stopOpacity="0.9" />
-            <stop offset="50%" stopColor="#FFFFFF" />
-            <stop offset="100%" stopColor="#CCFBF1" stopOpacity="0.9" />
+          <linearGradient id="jsDeckGrad" x1="55" y1="195" x2="485" y2="195" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#CFD8DC" />
+            <stop offset="50%" stopColor="#ECEFF1" />
+            <stop offset="100%" stopColor="#CFD8DC" />
           </linearGradient>
-          <linearGradient id="waterGrad" x1="230" y1="220" x2="230" y2="268" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#142B45" stopOpacity="0" />
+          <linearGradient id="jsWaterGrad" x1="270" y1="215" x2="270" y2="262" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#29B6F6" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#263238" stopOpacity="0" />
           </linearGradient>
-          <linearGradient id="flowLineGrad" x1="90" y1="80" x2="370" y2="80" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#E58A26" />
-            <stop offset="50%" stopColor="#38BDF8" />
-            <stop offset="100%" stopColor="#14B8A6" />
+          <linearGradient id="jsFlowGrad" x1="95" y1="70" x2="445" y2="70" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFB74D" />
+            <stop offset="50%" stopColor="#29B6F6" />
+            <stop offset="100%" stopColor="#66BB6A" />
           </linearGradient>
+          <radialGradient id="jsCenterGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#29B6F6" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#29B6F6" stopOpacity="0" />
+          </radialGradient>
         </defs>
 
-        {/* Subtle sky grid / atmospheric arcs */}
-        <circle cx="230" cy="145" r="115" stroke="#38BDF8" strokeOpacity="0.1" strokeWidth="1" strokeDasharray="4 6" />
-        <circle cx="230" cy="145" r="82" stroke="#2DD4BF" strokeOpacity="0.12" strokeWidth="1" />
+        {/* Restrained atmospheric glow behind JanSetu center */}
+        <circle cx="270" cy="145" r="115" fill="url(#jsCenterGlow)" />
+        <circle cx="270" cy="145" r="128" stroke="#90A4AE" strokeOpacity="0.14" strokeWidth="1" strokeDasharray="4 6" />
 
-        {/* Stylized water / gap beneath the bridge */}
+        {/* Stylized river / gap beneath the bridge */}
         <path
-          d="M24 228 Q125 218 230 228 T436 228 L436 266 L24 266 Z"
-          fill="url(#waterGrad)"
+          d="M20 226 Q145 215 270 226 T520 226 L520 262 L20 262 Z"
+          fill="url(#jsWaterGrad)"
         />
-        <path d="M95 242 Q145 236 195 242" stroke="#38BDF8" strokeOpacity="0.28" strokeWidth="1.5" strokeLinecap="round" />
-        <path d="M255 246 Q305 240 355 246" stroke="#2DD4BF" strokeOpacity="0.28" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M115 240 Q175 233 235 240" stroke="#29B6F6" strokeOpacity="0.28" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M300 245 Q360 238 420 245" stroke="#26A69A" strokeOpacity="0.28" strokeWidth="1.5" strokeLinecap="round" />
 
-        {/* Left Bank (Citizens) */}
-        <path d="M16 205 L118 205 L106 232 L16 232 Z" fill="#1E3A5F" stroke="#38BDF8" strokeOpacity="0.25" strokeWidth="1" />
-        {/* Right Bank (Government) */}
-        <path d="M342 205 L444 205 L444 232 L354 232 Z" fill="#1E3A5F" stroke="#2DD4BF" strokeOpacity="0.25" strokeWidth="1" />
+        {/* Left Bank (Citizens) & Right Bank (Government) */}
+        <path d="M10 202 L128 202 L114 230 L10 230 Z" fill="#37474F" stroke="#90A4AE" strokeOpacity="0.3" strokeWidth="1" />
+        <path d="M412 202 L530 202 L530 230 L426 230 Z" fill="#37474F" stroke="#90A4AE" strokeOpacity="0.3" strokeWidth="1" />
 
-        {/* Architectural Bridge: Towers */}
-        <rect x="132" y="112" width="10" height="94" rx="2" fill="#E0F2FE" fillOpacity="0.9" />
-        <rect x="318" y="112" width="10" height="94" rx="2" fill="#CCFBF1" fillOpacity="0.9" />
-        <circle cx="137" cy="110" r="4" fill="#38BDF8" />
-        <circle cx="323" cy="110" r="4" fill="#2DD4BF" />
+        {/* Architectural Bridge: Layered Towers */}
+        {/* Left Tower */}
+        <rect x="148" y="96" width="12" height="106" rx="2.5" fill="#ECEFF1" fillOpacity="0.95" />
+        <rect x="144" y="128" width="20" height="5" rx="1.5" fill="#90A4AE" />
+        <rect x="145" y="196" width="18" height="10" rx="2" fill="#90A4AE" />
+        <circle cx="154" cy="92" r="4.5" fill="#29B6F6" />
 
-        {/* Suspension Cables */}
-        <path d="M72 195 Q105 155 137 112" stroke="#38BDF8" strokeOpacity="0.6" strokeWidth="1.5" fill="none" />
-        <path d="M137 112 Q230 182 323 112" stroke="url(#bridgeArchGrad)" strokeWidth="2.2" fill="none" />
-        <path d="M323 112 Q355 155 388 195" stroke="#2DD4BF" strokeOpacity="0.6" strokeWidth="1.5" fill="none" />
+        {/* Right Tower */}
+        <rect x="380" y="96" width="12" height="106" rx="2.5" fill="#ECEFF1" fillOpacity="0.95" />
+        <rect x="376" y="128" width="20" height="5" rx="1.5" fill="#90A4AE" />
+        <rect x="377" y="196" width="18" height="10" rx="2" fill="#90A4AE" />
+        <circle cx="386" cy="92" r="4.5" fill="#26A69A" />
+
+        {/* Main Suspension Cables */}
+        <path d="M78 194 Q118 148 154 96" stroke="#29B6F6" strokeOpacity="0.7" strokeWidth="2" fill="none" />
+        <path d="M154 96 Q270 176 386 96" stroke="url(#jsBridgeArch)" strokeWidth="2.8" fill="none" />
+        <path d="M386 96 Q422 148 462 194" stroke="#26A69A" strokeOpacity="0.7" strokeWidth="2" fill="none" />
 
         {/* Vertical Hanger Cables */}
-        <line x1="168" y1="138" x2="168" y2="195" stroke="#38BDF8" strokeOpacity="0.4" strokeWidth="1.2" />
-        <line x1="199" y1="150" x2="199" y2="195" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="1.2" />
-        <line x1="230" y1="154" x2="230" y2="195" stroke="#2DD4BF" strokeOpacity="0.55" strokeWidth="1.4" />
-        <line x1="261" y1="150" x2="261" y2="195" stroke="#2DD4BF" strokeOpacity="0.45" strokeWidth="1.2" />
-        <line x1="292" y1="138" x2="292" y2="195" stroke="#2DD4BF" strokeOpacity="0.4" strokeWidth="1.2" />
+        <line x1="188" y1="124" x2="188" y2="194" stroke="#90A4AE" strokeOpacity="0.5" strokeWidth="1.3" />
+        <line x1="216" y1="138" x2="216" y2="194" stroke="#90A4AE" strokeOpacity="0.55" strokeWidth="1.3" />
+        <line x1="243" y1="145" x2="243" y2="194" stroke="#29B6F6" strokeOpacity="0.6" strokeWidth="1.4" />
+        <line x1="270" y1="147" x2="270" y2="194" stroke="#26A69A" strokeOpacity="0.7" strokeWidth="1.6" />
+        <line x1="297" y1="145" x2="297" y2="194" stroke="#26A69A" strokeOpacity="0.6" strokeWidth="1.4" />
+        <line x1="324" y1="138" x2="324" y2="194" stroke="#90A4AE" strokeOpacity="0.55" strokeWidth="1.3" />
+        <line x1="352" y1="124" x2="352" y2="194" stroke="#90A4AE" strokeOpacity="0.5" strokeWidth="1.3" />
 
-        {/* Bridge Arch Support */}
+        {/* Structural Under-Arch */}
         <path
-          d="M112 205 Q230 156 348 205"
-          stroke="url(#bridgeArchGrad)"
-          strokeWidth="3.5"
+          d="M126 204 Q270 148 414 204"
+          stroke="url(#jsBridgeArch)"
+          strokeWidth="4.2"
           strokeLinecap="round"
           fill="none"
         />
 
-        {/* Bridge Deck */}
-        <rect x="64" y="193" width="332" height="8" rx="4" fill="url(#deckGrad)" />
+        {/* Road Deck */}
+        <rect x="64" y="191" width="412" height="9" rx="4.5" fill="url(#jsDeckGrad)" />
+        <line x1="74" y1="195.5" x2="466" y2="195.5" stroke="#37474F" strokeOpacity="0.35" strokeWidth="1" strokeDasharray="8 6" />
 
-        {/* Center JanSetu Keystone Pill */}
-        <rect x="196" y="185" width="68" height="20" rx="10" fill="#142B45" stroke="#2DD4BF" strokeWidth="1.5" />
+        {/* Center JanSetu Keystone Badge */}
+        <rect x="226" y="182" width="88" height="24" rx="12" fill="#263238" stroke="#29B6F6" strokeWidth="1.8" />
         <text
-          x="230"
-          y="198.5"
+          x="270"
+          y="197.5"
           textAnchor="middle"
-          fill="#FFFFFF"
-          fontSize="8.5"
+          fill="#ECEFF1"
+          fontSize="10.5"
           fontWeight="700"
-          letterSpacing="1.2"
+          letterSpacing="1.6"
           fontFamily="system-ui, -apple-system, sans-serif"
         >
           JANSETU
         </text>
 
-        {/* LEFT SIDE: Citizens (clean geometric figures) */}
+        {/* LEFT SIDE: Citizens */}
         {/* Citizen 1 (foreground) */}
-        <circle cx="56" cy="154" r="9" fill="#E0F2FE" />
-        <path d="M41 193 C41 174 71 174 71 193 Z" fill="#38BDF8" />
-        {/* Citizen 2 (secondary) */}
-        <circle cx="82" cy="161" r="7.5" fill="#BAE6FD" />
-        <path d="M70 193 C70 177 94 177 94 193 Z" fill="#0284C7" />
-        {/* Citizen 3 (tertiary) */}
-        <circle cx="34" cy="163" r="7" fill="#BAE6FD" />
-        <path d="M23 193 C23 179 45 179 45 193 Z" fill="#0369A1" />
+        <circle cx="62" cy="146" r="10.5" fill="#ECEFF1" />
+        <path d="M44 191 C44 168 80 168 80 191 Z" fill="#29B6F6" />
+        {/* Citizen 2 (right) */}
+        <circle cx="94" cy="154" r="8.5" fill="#CFD8DC" />
+        <path d="M80 191 C80 172 108 172 108 191 Z" fill="#0288D1" />
+        {/* Citizen 3 (left) */}
+        <circle cx="34" cy="157" r="8" fill="#CFD8DC" />
+        <path d="M21 191 C21 174 47 174 47 191 Z" fill="#455A64" />
 
         {/* RIGHT SIDE: Government Administration Building */}
         {/* Base & Steps */}
-        <rect x="358" y="188" width="76" height="6" rx="1" fill="#E2E8F0" />
+        <rect x="424" y="186" width="92" height="6" rx="1.5" fill="#CFD8DC" />
         {/* Main Facade */}
-        <rect x="364" y="142" width="64" height="46" rx="2" fill="#1E3A5F" stroke="#2DD4BF" strokeOpacity="0.55" strokeWidth="1.2" />
+        <rect x="431" y="134" width="78" height="52" rx="2" fill="#37474F" stroke="#90A4AE" strokeOpacity="0.65" strokeWidth="1.4" />
         {/* Pillars */}
-        <rect x="371" y="146" width="5" height="42" fill="#E0F2FE" fillOpacity="0.85" />
-        <rect x="385" y="146" width="5" height="42" fill="#E0F2FE" fillOpacity="0.85" />
-        <rect x="402" y="146" width="5" height="42" fill="#E0F2FE" fillOpacity="0.85" />
-        <rect x="416" y="146" width="5" height="42" fill="#E0F2FE" fillOpacity="0.85" />
+        <rect x="440" y="139" width="6" height="47" fill="#ECEFF1" fillOpacity="0.9" />
+        <rect x="456" y="139" width="6" height="47" fill="#ECEFF1" fillOpacity="0.9" />
+        <rect x="478" y="139" width="6" height="47" fill="#ECEFF1" fillOpacity="0.9" />
+        <rect x="494" y="139" width="6" height="47" fill="#ECEFF1" fillOpacity="0.9" />
         {/* Central Entrance */}
-        <rect x="392" y="166" width="8" height="22" rx="1" fill="#0EA5E9" fillOpacity="0.7" />
+        <rect x="466" y="160" width="8" height="26" rx="1.5" fill="#26A69A" fillOpacity="0.85" />
         {/* Pediment & Roof */}
-        <polygon points="359,142 396,122 433,142" fill="#2DD4BF" fillOpacity="0.22" stroke="#2DD4BF" strokeWidth="1.4" />
-        <rect x="394" y="112" width="4" height="10" rx="1" fill="#2DD4BF" />
-        <circle cx="396" cy="110" r="3" fill="#E58A26" />
+        <polygon points="425,134 470,110 515,134" fill="#26A69A" fillOpacity="0.24" stroke="#26A69A" strokeWidth="1.6" />
+        <rect x="468" y="98" width="4" height="12" rx="1" fill="#26A69A" />
+        <circle cx="470" cy="95" r="3.5" fill="#FFB74D" />
 
-        {/* Flowing Data / Grievance Resolution Arc */}
+        {/* Animated Flowing Connection Arc: CITIZEN -> JANSETU -> GOVERNMENT */}
         <path
-          d="M78 124 C135 58, 325 58, 382 114"
-          stroke="url(#flowLineGrad)"
-          strokeWidth="2.2"
-          strokeDasharray="5 4"
+          d="M84 114 C155 34, 385 34, 454 102"
+          stroke="url(#jsFlowGrad)"
+          strokeWidth="2.6"
+          strokeDasharray="6 5"
           strokeLinecap="round"
           fill="none"
+          className="motion-safe:animate-[js-boot-slide_4s_linear_infinite]"
+          style={{ animationName: 'none' }}
         />
 
         {/* Node 1: Complaint Submitted (Left) */}
-        <g transform="translate(66, 98)">
-          <rect x="0" y="0" width="28" height="28" rx="8" fill="#142B45" stroke="#E58A26" strokeWidth="1.6" />
-          <path d="M9 10 H19 M9 14 H19 M9 18 H15" stroke="#E58A26" strokeWidth="1.8" strokeLinecap="round" />
+        <g transform="translate(70, 86)">
+          <rect x="0" y="0" width="32" height="32" rx="9" fill="#263238" stroke="#FFB74D" strokeWidth="1.8" />
+          <path d="M10 11 H22 M10 16 H22 M10 21 H17" stroke="#FFB74D" strokeWidth="2" strokeLinecap="round" />
         </g>
 
         {/* Node 2: Tracked & Routed (Center) */}
-        <g transform="translate(214, 58)">
-          <rect x="0" y="0" width="32" height="32" rx="16" fill="#142B45" stroke="#38BDF8" strokeWidth="1.6" />
-          <circle cx="16" cy="16" r="5" fill="#38BDF8" />
-          <circle cx="16" cy="16" r="9.5" stroke="#38BDF8" strokeOpacity="0.4" strokeWidth="1.2" />
+        <g transform="translate(252, 40)">
+          <circle cx="18" cy="18" r="18" fill="#263238" stroke="#29B6F6" strokeWidth="1.8" />
+          <circle cx="18" cy="18" r="11" stroke="#29B6F6" strokeOpacity="0.45" strokeWidth="1.3" className="motion-safe:animate-pulse" />
+          <circle cx="18" cy="18" r="5.5" fill="#29B6F6" />
         </g>
 
-        {/* Node 3: Resolved (Right) */}
-        <g transform="translate(366, 86)">
-          <rect x="0" y="0" width="28" height="28" rx="14" fill="#142B45" stroke="#14B8A6" strokeWidth="1.6" />
-          <path d="M9 14.5 L12.5 18 L19.5 11" stroke="#2DD4BF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Node 3: Verified Resolution (Right) */}
+        <g transform="translate(438, 72)">
+          <circle cx="16" cy="16" r="16" fill="#263238" stroke="#66BB6A" strokeWidth="1.8" />
+          <path d="M10 16.5 L14 20.5 L22.5 12" stroke="#66BB6A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         </g>
 
-        {/* Labels */}
-        <text x="58" y="222" textAnchor="middle" fill="#BAE6FD" fontSize="9.5" fontWeight="600" fontFamily="system-ui, -apple-system, sans-serif">
+        {/* Side Labels */}
+        <text x="64" y="219" textAnchor="middle" fill="#ECEFF1" fontSize="10" fontWeight="700" letterSpacing="1" fontFamily="system-ui, -apple-system, sans-serif">
           CITIZENS
         </text>
-        <text x="396" y="222" textAnchor="middle" fill="#99F6E4" fontSize="9.5" fontWeight="600" fontFamily="system-ui, -apple-system, sans-serif">
+        <text x="470" y="219" textAnchor="middle" fill="#ECEFF1" fontSize="10" fontWeight="700" letterSpacing="1" fontFamily="system-ui, -apple-system, sans-serif">
           GOVERNMENT
         </text>
       </svg>
 
-      {/* Subtle caption bar */}
-      <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-2 text-[11px] text-slate-300">
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[#E58A26]" />
+      {/* Clean unboxed journey legend */}
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1.5 text-xs font-medium text-slate-200">
+        <span className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#FFB74D]" />
           Report Issue
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-sky-400" />
+        <span className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#29B6F6]" />
           Track &amp; Route
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-teal-400" />
+        <span className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#66BB6A]" />
           Verified Resolution
         </span>
       </div>
