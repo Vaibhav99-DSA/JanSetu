@@ -19,71 +19,47 @@ export function GovLoadingScreen({ elapsedSec }: { elapsedSec: number }) {
 
   return (
     <div
-      className="flex min-h-screen flex-col bg-white text-[#202124]"
+      className="flex min-h-screen flex-col items-center justify-center p-6"
+      style={{ backgroundColor: 'var(--js-bg)', color: 'var(--js-text)' }}
       role="status"
       aria-live="polite"
       aria-label="Loading JanSetu"
     >
-      {/* Subtle Tricolour Top Accent */}
-      <div className="grid h-1.5 w-full grid-cols-3" aria-hidden="true">
-        <div className="bg-[#FF9933]" />
-        <div className="bg-white" />
-        <div className="bg-[#138808]" />
-      </div>
-
-      <div className="flex flex-1 items-center justify-center p-6">
-        <div className="w-full max-w-md border border-slate-200 bg-[#F5F7FA] p-8 text-center">
-          {/* Ashoka Chakra-inspired 24-spoke civic wheel */}
-          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center">
-            <svg
-              viewBox="0 0 64 64"
-              className="h-14 w-14 animate-spin text-[#17365D] motion-reduce:animate-none"
-              style={{ animationDuration: '8s' }}
-              aria-hidden="true"
-            >
-              <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" strokeWidth="2.5" />
-              <circle cx="32" cy="32" r="5" fill="currentColor" />
-              {Array.from({ length: 12 }).map((_, i) => {
-                const angle = (i * 30 * Math.PI) / 180;
-                const x1 = 32 + 5 * Math.cos(angle);
-                const y1 = 32 + 5 * Math.sin(angle);
-                const x2 = 32 + 28 * Math.cos(angle);
-                const y2 = 32 + 28 * Math.sin(angle);
-                return (
-                  <line
-                    key={i}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
-                );
-              })}
-            </svg>
-          </div>
-
-          <h1 className="text-lg font-bold tracking-tight text-[#17365D]">
-            JanSetu – Citizen Grievance Redressal Platform
-          </h1>
-          <p className="mt-1 text-xs font-medium text-slate-600">
-            Connecting Citizens. Empowering Governance.
-          </p>
-
-          <div className="mt-6 h-1 w-full overflow-hidden bg-slate-200" aria-hidden="true">
-            <div className="h-full w-2/5 bg-[#17365D] animate-boot-slide motion-reduce:w-3/5 motion-reduce:animate-none" />
-          </div>
-
-          <p className="mt-3 text-xs font-semibold text-[#17365D]">
-            {STATUS_MESSAGES[msgIndex]}
-          </p>
-          {elapsedSec >= 4 && (
-            <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
-              {elapsedSec}s elapsed · Establishing backend connection…
-            </p>
-          )}
+      <div
+        className="w-full max-w-md border p-8 text-center"
+        style={{ backgroundColor: 'var(--js-surface)', borderColor: 'var(--js-border)' }}
+      >
+        {/* Minimal JanSetu Civic Bridge Logo */}
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center">
+          <svg width="48" height="48" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <rect width="36" height="36" rx="6" fill="#142B45" />
+            <path d="M7 24C10 16 26 16 29 24" stroke="#E58A26" strokeWidth="2.5" strokeLinecap="round" />
+            <path d="M12 24V18M18 24V15M24 24V18" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="18" cy="11" r="2.2" fill="#287A55" />
+          </svg>
         </div>
+
+        <h1 className="font-display text-lg font-bold tracking-tight">
+          JanSetu – Citizen Grievance Redressal Platform
+        </h1>
+        <p className="mt-1 text-xs font-medium" style={{ color: 'var(--js-muted)' }}>
+          Connecting Citizens, Empowering Governance.
+        </p>
+
+        <div className="mt-6 flex items-center justify-center gap-2">
+          <span
+            className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
+            style={{ color: 'var(--js-navy)' }}
+            aria-hidden="true"
+          />
+          <span className="text-xs font-semibold">{STATUS_MESSAGES[msgIndex]}</span>
+        </div>
+
+        {elapsedSec >= 4 && (
+          <p className="mt-2 text-[11px] tabular-nums" style={{ color: 'var(--js-muted)' }}>
+            {elapsedSec}s elapsed · Establishing backend connection…
+          </p>
+        )}
       </div>
     </div>
   );
