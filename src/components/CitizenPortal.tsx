@@ -1,3 +1,4 @@
+import { LocationPickerMap } from './LocationPickerMap';
 import {
   AlertTriangle,
   Bell,
@@ -126,6 +127,7 @@ export function CitizenPortal({
   const [editingCategory, setEditingCategory] = useState(false);
   const [categoryDraftId, setCategoryDraftId] = useState('');
   const [photoError, setPhotoError] = useState('');
+  const [pickedLocation, setPickedLocation] = useState<{ latitude?: number; longitude?: number }>({});
   const [trackedEvidence, setTrackedEvidence] = useState<Array<{ evidence_id: string; phase: string; image_data_url: string; assessment: string; created_at?: string }>>([]);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidenceError, setEvidenceError] = useState('');
@@ -783,6 +785,8 @@ export function CitizenPortal({
       );
       const draftPayload = {
         ...preparedDraft,
+        latitude: pickedLocation.latitude ?? preparedDraft.latitude ?? null,
+        longitude: pickedLocation.longitude ?? preparedDraft.longitude ?? null,
         extra_fields: cleanExtraFields,
       };
       const res = isAnonymous
@@ -1654,6 +1658,19 @@ export function CitizenPortal({
                       <option value="high">{urgencyLabel('high')}</option>
                       <option value="critical">{urgencyLabel('critical')}</option>
                     </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <LocationPickerMap
+                      latitude={pickedLocation.latitude}
+                      longitude={pickedLocation.longitude}
+                      taluka={draft.taluka}
+                      onChange={(next) =>
+                        setPickedLocation({
+                          latitude: next.latitude,
+                          longitude: next.longitude,
+                        })
+                      }
+                    />
                   </div>
                 </div>
 

@@ -39,6 +39,47 @@ function extractJsonObject<T>(rawText: string | undefined): T {
   return JSON.parse(cleaned) as T;
 }
 
+export async function classifyComplaintIntelligence(params: {
+  text: string;
+  departments: Array<{ department_id: string; department_name: string }>;
+  timeoutMs?: number;
+}): Promise<{ ok: true; result: import('../src/core/types').ComplaintIntelligenceResult } | { ok: false; reason: string }> {
+  if (!isGeminiConfigured()) {
+    return { ok: false, reason: 'gemini_not_configured' };
+  }
+  const ai = getClient();
+  const deptList = params.departments.map((d) => `${d.department_id}:${d.department_name}`).join(', ');
+  const prompt = `Classify this civic grievance into JSON. Approved departments: [${deptList}].
+Complaint: "${params.text.slice(0, 1500)}"
+Return JSON with: issueType, departmentId, severity (LOW|MEDIUM|HIGH|CRITICAL), urgency (LOW|MEDIUM|HIGH|URGENT), confidence (0..1), requiresClarification (boolean), missingInformation (string[]), summary, reason.`;
+
+  const timeoutMs = params.timeoutMs ?? 8000;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model: 'gemini-3.5-flash-lite',
+          contents: prompt,
+          config: { responseMimeType: 'application/json' },
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs)),
+      ]);
+      const raw = response.text?.trim() || '';
+      const parsed = JSON.parse(raw) as import('../src/core/types').ComplaintIntelligenceResult;
+      if (!parsed || typeof parsed.departmentId !== 'string' || typeof parsed.confidence !== 'number') {
+        return { ok: false, reason: 'invalid_json_schema' };
+      }
+      return { ok: true, result: parsed };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt === 2) {
+        return { ok: false, reason: msg.includes('timeout') ? 'timeout' : 'gemini_api_error' };
+      }
+    }
+  }
+  return { ok: false, reason: 'gemini_api_error' };
+}
+
 export async function runIntakeAgent(params: {
   text?: string;
   audioBase64?: string;

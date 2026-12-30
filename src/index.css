@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
-  --font-sans: "DM Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #f6f7f9;
-    color: #0f172a;
+    background-color: var(--js-bg);
+    color: var(--js-text);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -64,4 +64,229 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+
+/* JanSetu Google Material Design Grey + Blue Grey Color System */
+:root {
+  /* Material Grey Palette */
+  --md-grey-50: #FAFAFA;
+  --md-grey-100: #F5F5F5;
+  --md-grey-200: #EEEEEE;
+  --md-grey-300: #E0E0E0;
+  --md-grey-400: #BDBDBD;
+  --md-grey-500: #9E9E9E;
+  --md-grey-600: #757575;
+  --md-grey-700: #616161;
+  --md-grey-800: #424242;
+  --md-grey-900: #212121;
+
+  /* Material Blue Grey Palette */
+  --md-blue-grey-50: #ECEFF1;
+  --md-blue-grey-100: #CFD8DC;
+  --md-blue-grey-200: #B0BEC5;
+  --md-blue-grey-300: #90A4AE;
+  --md-blue-grey-400: #78909C;
+  --md-blue-grey-500: #607D8B;
+  --md-blue-grey-600: #546E7A;
+  --md-blue-grey-700: #455A64;
+  --md-blue-grey-800: #37474F;
+  --md-blue-grey-900: #263238;
+
+  /* Light Theme Semantic Tokens */
+  --js-bg: var(--md-grey-50);
+  --js-sidebar: var(--md-blue-grey-50);
+  --js-surface: #FFFFFF;
+  --js-surface-alt: var(--md-grey-100);
+  --js-elevated: #FFFFFF;
+  --js-text: var(--md-grey-900);
+  --js-secondary-text: var(--md-grey-700);
+  --js-muted: var(--md-grey-600);
+  --js-border: var(--md-grey-300);
+  --js-btn-primary: var(--md-blue-grey-700);
+  --js-btn-primary-text: #FFFFFF;
+  --js-nav-active-bg: var(--md-blue-grey-100);
+  --js-nav-active-text: var(--md-blue-grey-900);
+  --js-navy: var(--md-blue-grey-800);
+  --js-saffron: #E58A26;
+  --js-green: #2E7D32;
+
+  /* Semantic Status Colors (Light) */
+  --js-success: #2E7D32;
+  --js-success-bg: #E8F5E9;
+  --js-warning: #F9A825;
+  --js-warning-bg: #FFF8E1;
+  --js-error: #C62828;
+  --js-error-bg: #FFEBEE;
+  --js-info: #1565C0;
+  --js-info-bg: #E3F2FD;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  /* Dark Theme Semantic Tokens */
+  --js-bg: var(--md-blue-grey-900);
+  --js-sidebar: #1F2933;
+  --js-surface: var(--md-blue-grey-800);
+  --js-surface-alt: #303F46;
+  --js-elevated: var(--md-blue-grey-700);
+  --js-text: var(--md-grey-50);
+  --js-secondary-text: var(--md-blue-grey-100);
+  --js-muted: var(--md-blue-grey-200);
+  --js-border: var(--md-blue-grey-700);
+  --js-btn-primary: var(--md-blue-grey-200);
+  --js-btn-primary-text: var(--md-blue-grey-900);
+  --js-nav-active-bg: var(--md-blue-grey-700);
+  --js-nav-active-text: var(--md-grey-50);
+  --js-navy: var(--md-blue-grey-200);
+  --js-saffron: #FFD54F;
+  --js-green: #81C784;
+
+  /* Semantic Status Colors (Dark - accessible lighter variants) */
+  --js-success: #81C784;
+  --js-success-bg: #1B3B24;
+  --js-warning: #FFD54F;
+  --js-warning-bg: #3D3114;
+  --js-error: #E57373;
+  --js-error-bg: #3E1F23;
+  --js-info: #64B5F6;
+  --js-info-bg: #18324D;
+  color-scheme: dark;
+}
+
+body {
+  font-family: 'IBM Plex Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  background-color: var(--js-bg);
+  color: var(--js-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'IBM Plex Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+label {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+table th,
+table td {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.font-mono {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-\[\#F5F7FA\],
+[data-theme="dark"] .bg-\[\#F6F7F9\] {
+  background-color: var(--js-surface) !important;
+  color: var(--js-text);
+}
+
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-100,
+[data-theme="dark"] .border-slate-300 {
+  border-color: var(--js-border) !important;
+}
+
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800,
+[data-theme="dark"] .text-\[\#17365D\],
+[data-theme="dark"] .text-\[\#202124\],
+[data-theme="dark"] .text-\[\#252A31\] {
+  color: var(--js-text) !important;
+}
+
+[data-theme="dark"] .text-slate-700 {
+  color: var(--js-secondary-text) !important;
+}
+
+[data-theme="dark"] .text-slate-600,
+[data-theme="dark"] .text-slate-500 {
+  color: var(--js-muted) !important;
+}
+
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .bg-slate-50\/50,
+[data-theme="dark"] .bg-slate-50\/70,
+[data-theme="dark"] .bg-slate-100,
+[data-theme="dark"] .bg-slate-100\/70,
+[data-theme="dark"] .bg-slate-200,
+[data-theme="dark"] .bg-slate-200\/70 {
+  background-color: var(--js-surface-alt) !important;
+  color: var(--js-text);
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea,
+[data-theme="dark"] select option {
+  background-color: var(--js-surface-alt) !important;
+  color: var(--js-text) !important;
+  border-color: var(--js-border) !important;
+}
+
+[data-theme="dark"] table th {
+  background-color: var(--js-surface-alt) !important;
+  color: var(--js-muted) !important;
+}
+
+[data-theme="dark"] table td {
+  border-color: var(--js-border) !important;
+}
+
+[data-theme="dark"] .text-slate-400,
+[data-theme="dark"] .text-slate-300 {
+  color: var(--js-muted) !important;
+}
+
+[data-theme="dark"] .text-blue-950,
+[data-theme="dark"] .text-blue-900,
+[data-theme="dark"] .text-blue-800 {
+  color: var(--js-info) !important;
+}
+
+[data-theme="dark"] .text-emerald-900,
+[data-theme="dark"] .text-emerald-800 {
+  color: var(--js-success) !important;
+}
+
+[data-theme="dark"] .text-amber-900,
+[data-theme="dark"] .text-amber-800 {
+  color: var(--js-warning) !important;
+}
+
+[data-theme="dark"] .text-rose-900,
+[data-theme="dark"] .text-rose-800 {
+  color: var(--js-error) !important;
+}
+
+[data-theme="dark"] .bg-blue-50 {
+  background-color: var(--js-info-bg) !important;
+}
+
+[data-theme="dark"] .bg-emerald-50 {
+  background-color: var(--js-success-bg) !important;
+}
+
+[data-theme="dark"] .bg-amber-50 {
+  background-color: var(--js-warning-bg) !important;
+}
+
+[data-theme="dark"] .bg-rose-50 {
+  background-color: var(--js-error-bg) !important;
+}
+
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: var(--js-muted) !important;
 }

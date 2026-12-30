@@ -13,7 +13,7 @@ import {
 import { UI_STRINGS } from '../core/i18n';
 import type { OverviewMetrics, SupportedLanguage } from '../core/types';
 
-export type WorkspaceTab = 'citizen' | 'officer' | 'incidents' | 'traces' | 'data';
+export type WorkspaceTab = 'citizen' | 'central' | 'officer' | 'map' | 'departments' | 'incidents' | 'traces' | 'data';
 
 interface SidebarNavProps {
   activeTab: WorkspaceTab;
@@ -72,6 +72,9 @@ export function SidebarNav({
       count: metrics ? metrics.duplicate_group_count : undefined,
     },
     { id: 'traces', label: t.navTraces, icon: Activity, protected: true },
+    { id: 'central', label: 'Central Admin', icon: Database, protected: true },
+    { id: 'map', label: 'Grievance Map', icon: Activity, protected: true },
+    { id: 'departments', label: 'Departments & Officers', icon: Database, protected: true },
     { id: 'data', label: t.navData, icon: Database, protected: true },
   ];
 
@@ -91,14 +94,14 @@ export function SidebarNav({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-[var(--js-border)] bg-[var(--js-sidebar)] transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label="Workspace navigation"
       >
-        <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
+        <div className="flex h-16 items-center justify-between border-b border-[var(--js-border)] px-5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-900 text-white">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--js-btn-primary)] text-[var(--js-btn-primary-text)]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
@@ -126,8 +129,8 @@ export function SidebarNav({
                 onClick={() => handleNav(item.id)}
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-blue-50 text-blue-900'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-[var(--js-nav-active-bg)] text-[var(--js-nav-active-text)]'
+                    : 'text-[var(--js-secondary-text)] hover:bg-[var(--js-surface-alt)] hover:text-[var(--js-text)]'
                 }`}
                 aria-current={active ? 'page' : undefined}
               >
