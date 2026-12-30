@@ -1,0 +1,2 @@
+category_id,category,subcategory,responsible_department_id,responsible_department,sla_days,sensitive,identity_hiding,auto_resolution_allowed,required_fields,evidence_mode,escalation_hours
+C001,Cat,Sub,D999,Unknown Dept,5,false,false,false,affected_sites,photo,48
