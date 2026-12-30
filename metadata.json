@@ -1,6 +1,0 @@
-{
-  "name": "JanSetu — Grievance Redressal Ecosystem",
-  "description": "Autonomous multi-agent civic grievance redressal ecosystem with multilingual voice and text intake, RAG case memory, duplicate incident grouping, policy gatekeeping, predictive SLA alerts, and full observability.",
-  "requestFramePermissions": ["microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

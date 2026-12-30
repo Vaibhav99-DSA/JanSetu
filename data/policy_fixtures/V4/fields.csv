@@ -1,3 +1,0 @@
-field_id,prompt,type,constraint
-affected_sites,Number of affected sites,integer,1..100
-nearest_landmark,Nearest landmark,text,
