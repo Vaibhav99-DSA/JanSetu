@@ -369,8 +369,14 @@ export async function handoffTicketTask(
   return handleJson(res);
 }
 
-export async function fetchTicketEvidence(refNumber: string): Promise<{ items: EvidenceItem[] }> {
-  const res = await fetch(apiUrl(`/api/tickets/${encodeURIComponent(refNumber)}/evidence`), {
+export async function fetchTicketEvidence(
+  refNumber: string,
+  trackingCode?: string,
+): Promise<{ items: EvidenceItem[] }> {
+  const qs = trackingCode?.trim()
+    ? `?tracking_code=${encodeURIComponent(trackingCode.trim())}`
+    : '';
+  const res = await fetch(apiUrl(`/api/tickets/${encodeURIComponent(refNumber)}/evidence${qs}`), {
     credentials: 'include',
     headers: authHeaders(),
   });

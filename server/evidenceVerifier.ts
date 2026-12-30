@@ -52,7 +52,7 @@ export function parseAndValidateImage(dataUrl: string):
     return { ok: false, error: 'Image payload is empty.' };
   }
   if (buffer.length > MAX_IMAGE_BYTES) {
-    return { ok: false, error: 'Image exceeds the 5 MB maximum decoded size limit.' };
+    return { ok: false, error: 'Image exceeds the 10 MB maximum decoded size limit.' };
   }
   if (!matchesMagicBytes(buffer, mimeType)) {
     return {

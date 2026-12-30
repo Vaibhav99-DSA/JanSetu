@@ -23,6 +23,7 @@ import {
   transcribeVoiceAudio,
 } from './server/gemini';
 import { classifyGeminiError, runFallbackIntakeAnalysis } from './server/fallbackAnalyzer';
+import { applyEscalationTransition } from './server/escalationEngine';
 import { GrievanceStore } from './server/store';
 
 const app = express();
@@ -1198,6 +1199,17 @@ app.post('/api/tickets/:ref/officer-action', requireOfficerAuth, async (req, res
   }
 
   try {
+    if (parsed.data.action === 'escalate') {
+      const dept = store.departments.find((d) => d.department_id === ticket.department_id);
+      const currentTier = (ticket.escalation_level ?? 1) as 1 | 2 | 3;
+      applyEscalationTransition({
+        ticket,
+        department: dept,
+        existingEvents: [],
+        triggerKey: `manual:${ticket.ref_number}:t${currentTier}:${Date.now()}`,
+        reason: parsed.data.note || 'Manual escalation by duty officer.',
+      });
+    }
     const updated = store.recordOfficerOrCitizenAction({
       refNumber: ticket.ref_number,
       actor: 'HUMAN_OFFICER',

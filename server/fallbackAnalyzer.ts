@@ -31,7 +31,7 @@ export function classifyGeminiError(err: unknown): {
 
 const KEYWORD_CATEGORY_RULES: Array<{ match: RegExp; categoryId: string }> = [
   { match: /water|pipe|leak|burst|पाणी|पानी|पाईप|पाइप|नल/i, categoryId: 'CAT-01' },
-  { match: /street\s*light|lamp|bulb|led|pole|दिवा|बल्ब|खांब|स्ट्रीट/i, categoryId: 'CAT-06' },
+  { match: /street\s*light|lamp|bulb|led|pole|दिवा|बल्ब|खांब|स्ट्रीट/i, categoryId: 'CAT-01' },
   { match: /garbage|trash|waste|bin|कचरा|कूड़ा|सफाई/i, categoryId: 'CAT-04' },
   { match: /pothole|road|asphalt|खड्डे|गड्ढे|रस्ता|सड़क/i, categoryId: 'CAT-08' },
   { match: /drain|sewage|gutter|manhole|नाली|सांडपाणी|चेंबर/i, categoryId: 'CAT-05' },
