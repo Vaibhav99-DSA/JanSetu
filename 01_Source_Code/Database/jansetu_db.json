@@ -1,0 +1,1939 @@
+{
+  "sequence": 1008,
+  "incident_sequence": 101,
+  "tickets": [
+    {
+      "ref_number": "GRV-2026-1008",
+      "citizen_id": "CIT-OWNER-1",
+      "submission_mode": "registered",
+      "created_at": "2026-12-30T22:21:18.831Z",
+      "updated_at": "2026-12-30T22:21:18.831Z",
+      "status": "human_review_hold",
+      "language": "en",
+      "input_mode": "text",
+      "raw_text": "Streetlight not working near Main Chowk for 4 days.",
+      "description": "Streetlight not working near Main Chowk for 4 days.",
+      "ai_summary": "Non-functional streetlight near Main Chowk.",
+      "category_id": "UNCONFIRMED",
+      "category_name": "Unconfirmed — Officer Review",
+      "subcategory": "Needs classification",
+      "department_id": "DEPT-01",
+      "department_name": "Municipal Lighting & Electrical",
+      "assigned_officer": "Shri Rajesh Deshmukh",
+      "taluka": "Unconfirmed",
+      "locality": "Main Chowk",
+      "urgency": "medium",
+      "sentiment": "calm",
+      "confidence": 0.9,
+      "citizen_display_name": "Ramesh Patil",
+      "citizen_contact_masked": "+91-*****-2345",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "human_review_hold",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1008",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.9,
+        "reasons": [
+          "Routine category CAT-01 allows automated work-order dispatch at confidence 90%.",
+          "Complaint category could not be matched automatically; held for officer verification.",
+          "Taluka/area could not be matched automatically; held for officer verification."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0096",
+          "category_id": "CAT-01",
+          "taluka": "Mahur",
+          "similarity": 0.823,
+          "resolution_hours": 48,
+          "resolution_summary": "Fuse repaired at feeder box and timer schedule calibrated; verified lit at night.",
+          "complaint_excerpt": "Streetlight pole #40 opposite the bus stand in Mahur Ward 12 keeps flickering and went dead yesterday.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0131",
+          "category_id": "CAT-01",
+          "taluka": "Mudkhed",
+          "similarity": 0.772,
+          "resolution_hours": 59,
+          "resolution_summary": "Fuse repaired at feeder box and timer schedule calibrated; verified lit at night.",
+          "complaint_excerpt": "Mudkhed Ward 14 बस स्टँडजवळील खांब क्रमांक 46 चा दिवा बंद पडला आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0091",
+          "category_id": "CAT-01",
+          "taluka": "Biloli",
+          "similarity": 0.756,
+          "resolution_hours": 42,
+          "resolution_summary": "LED luminaire and photocell relay replaced by ward electrical crew; lighting restored.",
+          "complaint_excerpt": "Biloli Ward 18 बस स्टँडजवळील खांब क्रमांक 60 चा दिवा बंद पडला आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0043",
+          "category_id": "CAT-04",
+          "taluka": "Kinwat",
+          "similarity": 0.535,
+          "resolution_hours": 46,
+          "resolution_summary": "Air-lock cleared from distribution line and pump runtime extended by 90 minutes.",
+          "complaint_excerpt": "No municipal water supply received in Kinwat Ward 4 for the past 48 hours despite scheduled morning timing.",
+          "status": "escalated",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 3,
+        "sla_hours": 72,
+        "elapsed_hours": 0,
+        "historical_avg_hours": 50,
+        "historical_p90_hours": 59,
+        "remaining_hours": 72,
+        "predicted_total_hours": 50,
+        "risk_level": "nominal",
+        "alert_message": "Tracking within 3-day SLA target (hist. avg 50h)."
+      },
+      "trace_id": "TRC-MYAP8XV3-1008",
+      "dispute_count": 0,
+      "citizen_access_hash": "90697c12534240ea9ea9ce8e3c29628097e04bc5dfc310a73e22914e64b67e23"
+    },
+    {
+      "ref_number": "GRV-2026-1007",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-30T22:21:18.809Z",
+      "updated_at": "2026-12-30T22:21:18.809Z",
+      "status": "human_review_hold",
+      "language": "en",
+      "input_mode": "text",
+      "raw_text": "Streetlight not working near Main Chowk for 4 days.",
+      "description": "Streetlight not working near Main Chowk for 4 days.",
+      "ai_summary": "Non-functional streetlight near Main Chowk.",
+      "category_id": "UNCONFIRMED",
+      "category_name": "Unconfirmed — Officer Review",
+      "subcategory": "Needs classification",
+      "department_id": "DEPT-01",
+      "department_name": "Municipal Lighting & Electrical",
+      "assigned_officer": "Shri Rajesh Deshmukh",
+      "taluka": "Unconfirmed",
+      "locality": "Main Chowk",
+      "urgency": "medium",
+      "sentiment": "calm",
+      "confidence": 0.9,
+      "citizen_display_name": "Anonymous Citizen",
+      "citizen_contact_masked": "ANONYMOUS",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "human_review_hold",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1007",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.9,
+        "reasons": [
+          "Routine category CAT-01 allows automated work-order dispatch at confidence 90%.",
+          "Complaint category could not be matched automatically; held for officer verification.",
+          "Taluka/area could not be matched automatically; held for officer verification."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0096",
+          "category_id": "CAT-01",
+          "taluka": "Mahur",
+          "similarity": 0.823,
+          "resolution_hours": 48,
+          "resolution_summary": "Fuse repaired at feeder box and timer schedule calibrated; verified lit at night.",
+          "complaint_excerpt": "Streetlight pole #40 opposite the bus stand in Mahur Ward 12 keeps flickering and went dead yesterday.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0131",
+          "category_id": "CAT-01",
+          "taluka": "Mudkhed",
+          "similarity": 0.772,
+          "resolution_hours": 59,
+          "resolution_summary": "Fuse repaired at feeder box and timer schedule calibrated; verified lit at night.",
+          "complaint_excerpt": "Mudkhed Ward 14 बस स्टँडजवळील खांब क्रमांक 46 चा दिवा बंद पडला आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0091",
+          "category_id": "CAT-01",
+          "taluka": "Biloli",
+          "similarity": 0.756,
+          "resolution_hours": 42,
+          "resolution_summary": "LED luminaire and photocell relay replaced by ward electrical crew; lighting restored.",
+          "complaint_excerpt": "Biloli Ward 18 बस स्टँडजवळील खांब क्रमांक 60 चा दिवा बंद पडला आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0043",
+          "category_id": "CAT-04",
+          "taluka": "Kinwat",
+          "similarity": 0.535,
+          "resolution_hours": 46,
+          "resolution_summary": "Air-lock cleared from distribution line and pump runtime extended by 90 minutes.",
+          "complaint_excerpt": "No municipal water supply received in Kinwat Ward 4 for the past 48 hours despite scheduled morning timing.",
+          "status": "escalated",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 3,
+        "sla_hours": 72,
+        "elapsed_hours": 0,
+        "historical_avg_hours": 50,
+        "historical_p90_hours": 59,
+        "remaining_hours": 72,
+        "predicted_total_hours": 50,
+        "risk_level": "nominal",
+        "alert_message": "Tracking within 3-day SLA target (hist. avg 50h)."
+      },
+      "trace_id": "TRC-MYAP8XUH-1007",
+      "dispute_count": 0,
+      "citizen_access_hash": "f412f5b4bbf1f78190da3d0665afd81dac3c91d8b880d80a42f1b818ec70e95a"
+    },
+    {
+      "ref_number": "GRV-2026-1006",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-30T04:21:18.707Z",
+      "updated_at": "2026-12-30T04:21:18.707Z",
+      "status": "human_review_hold",
+      "language": "en",
+      "input_mode": "text",
+      "raw_text": "Issue near community hall since last week, nobody answers at local counter.",
+      "description": "Ambiguous delay complaint at local counter without application ID or clear service type.",
+      "ai_summary": "Low-confidence ambiguous complaint; routed to human review for clarification.",
+      "category_id": "CAT-29",
+      "category_name": "Citizen Certificates",
+      "subcategory": "Caste / Income Certificate Delay",
+      "department_id": "DEPT-19",
+      "department_name": "Citizen Certificate & e-Seva Kendra",
+      "assigned_officer": "Shri Deepak Sonawane",
+      "taluka": "Loha",
+      "locality": "Community Hall Counter",
+      "urgency": "medium",
+      "sentiment": "frustrated",
+      "confidence": 0.61,
+      "citizen_display_name": "Neha Chavan",
+      "citizen_contact_masked": "+91-*****-6320",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "human_review_hold",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1006",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.61,
+        "reasons": [
+          "AI confidence 61% is below auto-action threshold 75%."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0346",
+          "category_id": "CAT-29",
+          "taluka": "Loha",
+          "similarity": 0.498,
+          "resolution_hours": 93,
+          "resolution_summary": "Typographical correction applied and updated download token issued.",
+          "complaint_excerpt": "Income certificate application submitted 12 days ago at Loha Ward 3 e-Seva Kendra is still pending verification.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0470",
+          "category_id": "CAT-29",
+          "taluka": "Loha",
+          "similarity": 0.498,
+          "resolution_hours": 161,
+          "resolution_summary": "Typographical correction applied and updated download token issued.",
+          "complaint_excerpt": "Income certificate application submitted 12 days ago at Loha Ward 7 e-Seva Kendra is still pending verification.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0630",
+          "category_id": "CAT-29",
+          "taluka": "Loha",
+          "similarity": 0.476,
+          "resolution_hours": 52,
+          "resolution_summary": "Document verification cleared on MahaOnline queue and signed certificate link sent via SMS.",
+          "complaint_excerpt": "Income certificate application submitted 12 days ago at Loha Ward 11 e-Seva Kendra is still pending verification.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0620",
+          "category_id": "CAT-29",
+          "taluka": "Loha",
+          "similarity": 0.432,
+          "resolution_hours": 59,
+          "resolution_summary": "Typographical correction applied and updated download token issued.",
+          "complaint_excerpt": "Loha Ward 13 ई-सेवा केंद्र में आय प्रमाण पत्र का आवेदन 12 दिनों से लंबित है।",
+          "status": "escalated",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 5,
+        "sla_hours": 120,
+        "elapsed_hours": 18,
+        "historical_avg_hours": 91,
+        "historical_p90_hours": 161,
+        "remaining_hours": 102,
+        "predicted_total_hours": 91,
+        "risk_level": "at_risk",
+        "alert_message": "Monitor closely: historical P90 (161h) approaches 120h SLA deadline."
+      },
+      "trace_id": "TRC-MYAP8XU1-1006",
+      "dispute_count": 0
+    },
+    {
+      "ref_number": "GRV-2026-1005",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-25T00:21:18.707Z",
+      "updated_at": "2026-12-25T00:21:18.707Z",
+      "status": "open",
+      "language": "en",
+      "input_mode": "text",
+      "raw_text": "Deep waterlogged potholes on Bhokar bypass road opposite PHC gate causing daily scooter accidents.",
+      "description": "Severe potholes outside PHC gate on Bhokar bypass road posing commuter danger.",
+      "ai_summary": "Severe bypass road potholes near Bhokar PHC approaching SLA deadline.",
+      "category_id": "CAT-08",
+      "category_name": "Roads & Infrastructure",
+      "subcategory": "Potholes / Damaged Road",
+      "department_id": "DEPT-04",
+      "department_name": "Public Works & Roads",
+      "assigned_officer": "Shri Vinayak Patil",
+      "taluka": "Bhokar",
+      "locality": "PHC Gate Bypass Road",
+      "urgency": "high",
+      "sentiment": "frustrated",
+      "confidence": 0.86,
+      "citizen_display_name": "Suresh More",
+      "citizen_contact_masked": "+91-*****-7412",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "standard_route",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1005",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.86,
+        "reasons": [
+          "Category CAT-08 requires field-team verification before closure; routed directly to assigned officer."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0535",
+          "category_id": "CAT-08",
+          "taluka": "Bhokar",
+          "similarity": 0.774,
+          "resolution_hours": 173,
+          "resolution_summary": "Work order issued under monsoon repair head; gravel base and bituminous coat laid.",
+          "complaint_excerpt": "Deep potholes on the main approach road at Bhokar Ward 15 causing two-wheeler skids every day.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0485",
+          "category_id": "CAT-08",
+          "taluka": "Bhokar",
+          "similarity": 0.689,
+          "resolution_hours": 199,
+          "resolution_summary": "Work order issued under monsoon repair head; gravel base and bituminous coat laid.",
+          "complaint_excerpt": "Asphalt completely washed away near bridge turn in Bhokar Ward 14; urgent patching needed.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0795",
+          "category_id": "CAT-08",
+          "taluka": "Bhokar",
+          "similarity": 0.682,
+          "resolution_hours": 82,
+          "resolution_summary": "Work order issued under monsoon repair head; gravel base and bituminous coat laid.",
+          "complaint_excerpt": "Bhokar Ward 9 पुलाजवळील रस्ता पूर्णपणे खराब झाला असून तातडीने डांबरीकरण करावे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0425",
+          "category_id": "CAT-08",
+          "taluka": "Bhokar",
+          "similarity": 0.673,
+          "resolution_hours": 173,
+          "resolution_summary": "Cold-mix patch work executed over 45 sq m stretch; road leveling completed.",
+          "complaint_excerpt": "Bhokar Ward 11 येथील मुख्य रस्त्यावर मोठमोठे खड्डे पडले आहेत, अपघाताची शक्यता आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 7,
+        "sla_hours": 168,
+        "elapsed_hours": 142,
+        "historical_avg_hours": 151,
+        "historical_p90_hours": 199,
+        "remaining_hours": 26,
+        "predicted_total_hours": 151,
+        "risk_level": "at_risk",
+        "alert_message": "Monitor closely: historical P90 (199h) approaches 168h SLA deadline."
+      },
+      "trace_id": "TRC-MYAP8XTM-1005",
+      "dispute_count": 0
+    },
+    {
+      "ref_number": "GRV-2026-1004",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-30T08:21:18.707Z",
+      "updated_at": "2026-12-30T08:21:18.707Z",
+      "status": "open",
+      "language": "mr",
+      "input_mode": "voice",
+      "raw_text": "नांदेड प्रभाग ४ मेन मार्केट रोडजवळ पिण्याच्या पाण्याची पाईपलाईन फुटली असून रस्त्यावर पाणी साचले आहे.",
+      "description": "Second report of drinking water pipeline leak flooding Main Market Road, Nanded Ward 4.",
+      "ai_summary": "Duplicate pipeline burst report near Main Market Road, linked to active incident cluster.",
+      "category_id": "CAT-03",
+      "category_name": "Water Supply",
+      "subcategory": "Pipeline Leakage",
+      "department_id": "DEPT-02",
+      "department_name": "Water Supply & Pipeline Board",
+      "assigned_officer": "Smt. Sunita Kulkarni",
+      "taluka": "Nanded",
+      "locality": "Ward 4 Main Market Road",
+      "urgency": "high",
+      "sentiment": "urgent",
+      "confidence": 0.89,
+      "citizen_display_name": "Kavita Pawar",
+      "citizen_contact_masked": "+91-*****-5188",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "root_incident_id": "INC-2026-101",
+      "duplicate_similarity": 0.99,
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "standard_route",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1004",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.89,
+        "reasons": [
+          "Category CAT-03 requires field-team verification before closure; routed directly to assigned officer."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0442",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.939,
+          "resolution_hours": 18,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Nanded Ward 8 येथे पिण्याच्या पाण्याची मुख्य पाईपलाईन फुटली असून रस्त्यावर मोठ्या प्रमाणात पाणी वाहत आहे.",
+          "status": "reopened",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0042",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.913,
+          "resolution_hours": 79,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Major drinking water pipeline burst near Nanded Ward 1 leaking heavily onto the road since morning.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0642",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.848,
+          "resolution_hours": 45,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Underground water line joint broken outside lane 43 in Nanded Ward 13; continuous water wastage.",
+          "status": "reopened",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0542",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.831,
+          "resolution_hours": 49,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Nanded Ward 8 में मुख्य पानी की पाइपलाइन फट गई है और सड़क पर भारी पानी बह रहा है।",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 2,
+        "sla_hours": 48,
+        "elapsed_hours": 14,
+        "historical_avg_hours": 43,
+        "historical_p90_hours": 79,
+        "remaining_hours": 34,
+        "predicted_total_hours": 49,
+        "risk_level": "breach_likely",
+        "alert_message": "Pre-emptive breach warning: elapsed 14h with historical P90 79h vs 48h SLA."
+      },
+      "trace_id": "TRC-MYAP8XT9-1004",
+      "dispute_count": 0
+    },
+    {
+      "ref_number": "GRV-2026-1003",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-29T08:21:18.707Z",
+      "updated_at": "2026-12-29T08:21:18.707Z",
+      "status": "open",
+      "language": "en",
+      "input_mode": "text",
+      "raw_text": "Drinking water pipeline burst near Main Market Road in Nanded Ward 4 flooding the entire street.",
+      "description": "Major main water pipeline burst causing road flooding near Main Market Road.",
+      "ai_summary": "Main drinking water pipeline burst flooding Main Market Road in Nanded Ward 4.",
+      "category_id": "CAT-03",
+      "category_name": "Water Supply",
+      "subcategory": "Pipeline Leakage",
+      "department_id": "DEPT-02",
+      "department_name": "Water Supply & Pipeline Board",
+      "assigned_officer": "Smt. Sunita Kulkarni",
+      "taluka": "Nanded",
+      "locality": "Ward 4 Main Market Road",
+      "urgency": "high",
+      "sentiment": "frustrated",
+      "confidence": 0.91,
+      "citizen_display_name": "Prakash Jadhav",
+      "citizen_contact_masked": "+91-*****-5110",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "root_incident_id": "INC-2026-101",
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "standard_route",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1003",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.91,
+        "reasons": [
+          "Category CAT-03 requires field-team verification before closure; routed directly to assigned officer."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0042",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.971,
+          "resolution_hours": 79,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Major drinking water pipeline burst near Nanded Ward 1 leaking heavily onto the road since morning.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0642",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.885,
+          "resolution_hours": 45,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Underground water line joint broken outside lane 43 in Nanded Ward 13; continuous water wastage.",
+          "status": "reopened",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0542",
+          "category_id": "CAT-03",
+          "taluka": "Nanded",
+          "similarity": 0.845,
+          "resolution_hours": 49,
+          "resolution_summary": "Repair squad sealed leaking flange joint and sanitized surrounding line.",
+          "complaint_excerpt": "Nanded Ward 8 में मुख्य पानी की पाइपलाइन फट गई है और सड़क पर भारी पानी बह रहा है।",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0172",
+          "category_id": "CAT-03",
+          "taluka": "Himayatnagar",
+          "similarity": 0.84,
+          "resolution_hours": 30,
+          "resolution_summary": "Supply valve isolated, ruptured 150mm CI pipe section replaced with collar clamp, pressure tested.",
+          "complaint_excerpt": "Major drinking water pipeline burst near Himayatnagar Ward 5 leaking heavily onto the road since morning.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 2,
+        "sla_hours": 48,
+        "elapsed_hours": 38,
+        "historical_avg_hours": 43,
+        "historical_p90_hours": 79,
+        "remaining_hours": 10,
+        "predicted_total_hours": 49,
+        "risk_level": "breach_likely",
+        "alert_message": "Pre-emptive breach warning: elapsed 38h with historical P90 79h vs 48h SLA."
+      },
+      "trace_id": "TRC-MYAP8XSU-1003",
+      "dispute_count": 0
+    },
+    {
+      "ref_number": "GRV-2026-1002",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-30T15:21:18.707Z",
+      "updated_at": "2026-12-30T15:21:18.707Z",
+      "status": "human_review_hold",
+      "language": "hi",
+      "input_mode": "voice",
+      "raw_text": "गोपनीय शिकायत: किनवट बस स्टैंड के पास शाम को महिलाओं से छेड़छाड़ की घटना हो रही है। मेरा नाम और फोन नंबर गुप्त रखें।",
+      "description": "Confidential report of repeated evening harassment near Kinwat Bus Stand unsafe zone.",
+      "ai_summary": "Confidential harassment report near Kinwat Bus Stand; mandatory human protection review.",
+      "category_id": "CAT-14",
+      "category_name": "Women & Child Safety",
+      "subcategory": "Harassment / Unsafe Zone",
+      "department_id": "DEPT-07",
+      "department_name": "Women & Child Safety Cell",
+      "assigned_officer": "Smt. Priya Joshi",
+      "taluka": "Kinwat",
+      "locality": "Bus Stand Approach Lane",
+      "urgency": "critical",
+      "sentiment": "distressed",
+      "confidence": 0.95,
+      "citizen_display_name": "Protected Identity (ANON-3706)",
+      "citizen_contact_masked": "HIDDEN-BY-POLICY",
+      "is_sensitive": true,
+      "identity_hidden": true,
+      "policy_gate": {
+        "allowed_auto_action": false,
+        "action": "human_review_hold",
+        "is_sensitive": true,
+        "identity_hidden": true,
+        "masked_citizen_id": "ANON-3706",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.95,
+        "reasons": [
+          "Master policy flags CAT-14 (Harassment / Unsafe Zone) as Sensitive.",
+          "Identity-Hiding enforced: citizen identity masked as ANON-3706.",
+          "Mandatory safeguard: sensitive grievances are strictly blocked from auto-closure and routed to Human Review."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0057",
+          "category_id": "CAT-14",
+          "taluka": "Loha",
+          "similarity": 0.98,
+          "resolution_hours": 18,
+          "resolution_summary": "Referred confidentially to Protection Officer & Police Patrol; evening patrol deployed and complainant identity masked.",
+          "complaint_excerpt": "गोपनीय शिकायत: Loha Ward 17 बस डिपो के पास शाम को महिलाओं के साथ छेड़छाड़ की घटनाएं हो रही हैं।",
+          "status": "escalated",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0137",
+          "category_id": "CAT-14",
+          "taluka": "Bhokar",
+          "similarity": 0.98,
+          "resolution_hours": 15,
+          "resolution_summary": "Human committee reviewed case, CCTV survey sanctioned, identity kept strictly anonymized.",
+          "complaint_excerpt": "गोपनीय शिकायत: Bhokar Ward 16 बस डिपो के पास शाम को महिलाओं के साथ छेड़छाड़ की घटनाएं हो रही हैं।",
+          "status": "escalated",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0321",
+          "category_id": "CAT-14",
+          "taluka": "Umri",
+          "similarity": 0.98,
+          "resolution_hours": 15,
+          "resolution_summary": "Human committee reviewed case, CCTV survey sanctioned, identity kept strictly anonymized.",
+          "complaint_excerpt": "गोपनीय शिकायत: Umri Ward 8 बस डिपो के पास शाम को महिलाओं के साथ छेड़छाड़ की घटनाएं हो रही हैं।",
+          "status": "escalated",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0337",
+          "category_id": "CAT-14",
+          "taluka": "Kinwat",
+          "similarity": 0.98,
+          "resolution_hours": 21,
+          "resolution_summary": "Referred confidentially to Protection Officer & Police Patrol; evening patrol deployed and complainant identity masked.",
+          "complaint_excerpt": "गोपनीय शिकायत: Kinwat Ward 2 बस डिपो के पास शाम को महिलाओं के साथ छेड़छाड़ की घटनाएं हो रही हैं।",
+          "status": "reopened",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 1,
+        "sla_hours": 24,
+        "elapsed_hours": 7,
+        "historical_avg_hours": 23,
+        "historical_p90_hours": 33,
+        "remaining_hours": 17,
+        "predicted_total_hours": 23,
+        "risk_level": "at_risk",
+        "alert_message": "Monitor closely: historical P90 (33h) approaches 24h SLA deadline."
+      },
+      "trace_id": "TRC-MYAP8XSD-1002",
+      "dispute_count": 0
+    },
+    {
+      "ref_number": "GRV-2026-1001",
+      "submission_mode": "anonymous",
+      "created_at": "2026-12-30T17:21:18.707Z",
+      "updated_at": "2026-12-30T17:21:18.707Z",
+      "status": "auto_resolved",
+      "language": "mr",
+      "input_mode": "text",
+      "raw_text": "नांदेड मधील प्रभाग २, शिवाजीनगर चौकातील LED स्ट्रीट लाईट बंद आहे, कृपया दुरुस्त करा.",
+      "description": "LED streetlight near Shivajinagar Chowk, Nanded Ward 2 has been off for 2 nights.",
+      "ai_summary": "Non-functional LED streetlight in Nanded Ward 2; high confidence routine repair.",
+      "category_id": "CAT-01",
+      "category_name": "Street Lighting",
+      "subcategory": "Non-Functional Streetlight",
+      "department_id": "DEPT-01",
+      "department_name": "Municipal Lighting & Electrical",
+      "assigned_officer": "Shri Rajesh Deshmukh",
+      "taluka": "Nanded",
+      "locality": "Ward 2 Shivajinagar Chowk",
+      "urgency": "low",
+      "sentiment": "calm",
+      "confidence": 0.93,
+      "citizen_display_name": "Anil Kulkarni",
+      "citizen_contact_masked": "+91-*****-1004",
+      "is_sensitive": false,
+      "identity_hidden": false,
+      "policy_gate": {
+        "allowed_auto_action": true,
+        "action": "auto_resolve",
+        "is_sensitive": false,
+        "identity_hidden": false,
+        "masked_citizen_id": "CIT-1001",
+        "confidence_threshold": 0.75,
+        "confidence_actual": 0.93,
+        "reasons": [
+          "Routine category CAT-01 allows automated work-order dispatch at confidence 93%."
+        ],
+        "policy_source": "grievance_category_master.csv"
+      },
+      "rag_evidence": [
+        {
+          "case_id": "HIST-0091",
+          "category_id": "CAT-01",
+          "taluka": "Biloli",
+          "similarity": 0.762,
+          "resolution_hours": 42,
+          "resolution_summary": "LED luminaire and photocell relay replaced by ward electrical crew; lighting restored.",
+          "complaint_excerpt": "Biloli Ward 18 बस स्टँडजवळील खांब क्रमांक 60 चा दिवा बंद पडला आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0096",
+          "category_id": "CAT-01",
+          "taluka": "Mahur",
+          "similarity": 0.75,
+          "resolution_hours": 48,
+          "resolution_summary": "Fuse repaired at feeder box and timer schedule calibrated; verified lit at night.",
+          "complaint_excerpt": "Streetlight pole #40 opposite the bus stand in Mahur Ward 12 keeps flickering and went dead yesterday.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0131",
+          "category_id": "CAT-01",
+          "taluka": "Mudkhed",
+          "similarity": 0.737,
+          "resolution_hours": 59,
+          "resolution_summary": "Fuse repaired at feeder box and timer schedule calibrated; verified lit at night.",
+          "complaint_excerpt": "Mudkhed Ward 14 बस स्टँडजवळील खांब क्रमांक 46 चा दिवा बंद पडला आहे.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        },
+        {
+          "case_id": "HIST-0753",
+          "category_id": "CAT-04",
+          "taluka": "Nanded",
+          "similarity": 0.646,
+          "resolution_hours": 41,
+          "resolution_summary": "Air-lock cleared from distribution line and pump runtime extended by 90 minutes.",
+          "complaint_excerpt": "No municipal water supply received in Nanded Ward 1 for the past 48 hours despite scheduled morning timing.",
+          "status": "resolved",
+          "source": "tfidf_vector"
+        }
+      ],
+      "sla_prediction": {
+        "sla_days": 3,
+        "sla_hours": 72,
+        "elapsed_hours": 5,
+        "historical_avg_hours": 50,
+        "historical_p90_hours": 59,
+        "remaining_hours": 67,
+        "predicted_total_hours": 50,
+        "risk_level": "nominal",
+        "alert_message": "Tracking within 3-day SLA target (hist. avg 50h)."
+      },
+      "trace_id": "TRC-MYAP8XRO-1001",
+      "resolution_note": "Work order dispatched to Ward Electrical Technician under routine policy (CAT-01). Repair is pending confirmation — use Confirm Fixed or Reopen anytime.",
+      "dispute_count": 0
+    }
+  ],
+  "incident_groups": [
+    {
+      "incident_id": "INC-2026-101",
+      "title": "Pipeline Leakage — Nanded (Ward 4 Main Market Road)",
+      "category_id": "CAT-03",
+      "department_id": "DEPT-02",
+      "taluka": "Nanded",
+      "window_hours": 48,
+      "created_at": "2026-12-29T08:21:18.707Z",
+      "updated_at": "2026-12-30T08:21:18.707Z",
+      "ticket_refs": [
+        "GRV-2026-1003",
+        "GRV-2026-1004"
+      ],
+      "status": "active",
+      "severity": "high",
+      "root_cause_note": "Clustered automatically via semantic similarity (0.99) + location (Nanded) + 48h window. All citizen reference IDs remain individually active."
+    }
+  ],
+  "audit_logs": [
+    {
+      "audit_id": "AUD-1008-1",
+      "ticket_ref": "GRV-2026-1008",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "deterministic-policy",
+      "confidence": 0.9,
+      "timestamp": "2026-12-30T22:21:18.831Z",
+      "action": "policy_hold_human_review",
+      "reasoning": "Routine category CAT-01 allows automated work-order dispatch at confidence 90%. Complaint category could not be matched automatically; held for officer verification. Taluka/area could not be matched automatically; held for officer verification.",
+      "metadata": {
+        "category_id": "CAT-01",
+        "department_id": "DEPT-01",
+        "rag_top_case": "HIST-0096",
+        "root_incident_id": null,
+        "sla_risk": "nominal"
+      }
+    },
+    {
+      "audit_id": "AUD-1007-1",
+      "ticket_ref": "GRV-2026-1007",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "deterministic-policy",
+      "confidence": 0.9,
+      "timestamp": "2026-12-30T22:21:18.809Z",
+      "action": "policy_hold_human_review",
+      "reasoning": "Routine category CAT-01 allows automated work-order dispatch at confidence 90%. Complaint category could not be matched automatically; held for officer verification. Taluka/area could not be matched automatically; held for officer verification.",
+      "metadata": {
+        "category_id": "CAT-01",
+        "department_id": "DEPT-01",
+        "rag_top_case": "HIST-0096",
+        "root_incident_id": null,
+        "sla_risk": "nominal"
+      }
+    },
+    {
+      "audit_id": "AUD-1006-1",
+      "ticket_ref": "GRV-2026-1006",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "gemini-helium",
+      "confidence": 0.61,
+      "timestamp": "2026-12-30T04:21:18.707Z",
+      "action": "policy_hold_human_review",
+      "reasoning": "AI confidence 61% is below auto-action threshold 75%.",
+      "metadata": {
+        "category_id": "CAT-29",
+        "department_id": "DEPT-19",
+        "rag_top_case": "HIST-0346",
+        "root_incident_id": null,
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "audit_id": "AUD-1005-1",
+      "ticket_ref": "GRV-2026-1005",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "gemini-helium",
+      "confidence": 0.86,
+      "timestamp": "2026-12-25T00:21:18.707Z",
+      "action": "department_assigned",
+      "reasoning": "Category CAT-08 requires field-team verification before closure; routed directly to assigned officer.",
+      "metadata": {
+        "category_id": "CAT-08",
+        "department_id": "DEPT-04",
+        "rag_top_case": "HIST-0535",
+        "root_incident_id": null,
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "audit_id": "AUD-1004-1",
+      "ticket_ref": "GRV-2026-1004",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "gemini-helium",
+      "confidence": 0.89,
+      "timestamp": "2026-12-30T08:21:18.707Z",
+      "action": "department_assigned",
+      "reasoning": "Category CAT-03 requires field-team verification before closure; routed directly to assigned officer.",
+      "metadata": {
+        "category_id": "CAT-03",
+        "department_id": "DEPT-02",
+        "rag_top_case": "HIST-0442",
+        "root_incident_id": "INC-2026-101",
+        "sla_risk": "breach_likely"
+      }
+    },
+    {
+      "audit_id": "AUD-1003-1",
+      "ticket_ref": "GRV-2026-1003",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "gemini-helium",
+      "confidence": 0.91,
+      "timestamp": "2026-12-29T08:21:18.707Z",
+      "action": "department_assigned",
+      "reasoning": "Category CAT-03 requires field-team verification before closure; routed directly to assigned officer.",
+      "metadata": {
+        "category_id": "CAT-03",
+        "department_id": "DEPT-02",
+        "rag_top_case": "HIST-0042",
+        "root_incident_id": null,
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "audit_id": "AUD-1002-1",
+      "ticket_ref": "GRV-2026-1002",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "gemini-helium",
+      "confidence": 0.95,
+      "timestamp": "2026-12-30T15:21:18.707Z",
+      "action": "policy_hold_human_review",
+      "reasoning": "Master policy flags CAT-14 (Harassment / Unsafe Zone) as Sensitive. Identity-Hiding enforced: citizen identity masked as ANON-3706. Mandatory safeguard: sensitive grievances are strictly blocked from auto-closure and routed to Human Review.",
+      "metadata": {
+        "category_id": "CAT-14",
+        "department_id": "DEPT-07",
+        "rag_top_case": "HIST-0057",
+        "root_incident_id": null,
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "audit_id": "AUD-1001-1",
+      "ticket_ref": "GRV-2026-1001",
+      "actor": "AI_SYSTEM",
+      "actor_name": "JanSetu Orchestrator",
+      "model": "gemini-helium",
+      "confidence": 0.93,
+      "timestamp": "2026-12-30T17:21:18.707Z",
+      "action": "auto_resolve_dispatch",
+      "reasoning": "Routine category CAT-01 allows automated work-order dispatch at confidence 93%.",
+      "metadata": {
+        "category_id": "CAT-01",
+        "department_id": "DEPT-01",
+        "rag_top_case": "HIST-0091",
+        "root_incident_id": null,
+        "sla_risk": "nominal"
+      }
+    }
+  ],
+  "traces": [
+    {
+      "trace_id": "TRC-MYAP8XV3-1008",
+      "ticket_ref": "GRV-2026-1008",
+      "created_at": "2026-12-30T22:21:18.831Z",
+      "total_duration_ms": 832,
+      "langfuse_url": "#trace-TRC-MYAP8XV3-1008",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1008-1",
+          "started_at": "2026-12-30T22:21:18.831Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 480,
+          "status": "warning",
+          "model": "deterministic-policy",
+          "input_summary": "TEXT (en): \"Streetlight not working near Main Chowk for 4 days.\"",
+          "output_summary": "Extracted UNCONFIRMED (Needs classification) in Unconfirmed, urgency=medium, confidence=90%."
+        },
+        {
+          "span_id": "SPN-1008-2",
+          "started_at": "2026-12-30T22:21:19.311Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Pune City, cat=CAT-01).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.823). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1008-3",
+          "started_at": "2026-12-30T22:21:19.376Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Pune City within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1008-4",
+          "started_at": "2026-12-30T22:21:19.471Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "blocked",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on UNCONFIRMED: sensitive=false, hide_id=false, conf=90%.",
+          "output_summary": "Decision: human_review_hold. Taluka/area could not be matched automatically; held for officer verification."
+        },
+        {
+          "span_id": "SPN-1008-5",
+          "started_at": "2026-12-30T22:21:19.513Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "ok",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 0h vs 72h SLA and historical avg 50h.",
+          "output_summary": "Risk=NOMINAL. Tracking within 3-day SLA target (hist. avg 50h)."
+        },
+        {
+          "span_id": "SPN-1008-6",
+          "started_at": "2026-12-30T22:21:19.551Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-01/lighting + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1008), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XUH-1007",
+      "ticket_ref": "GRV-2026-1007",
+      "created_at": "2026-12-30T22:21:18.809Z",
+      "total_duration_ms": 832,
+      "langfuse_url": "#trace-TRC-MYAP8XUH-1007",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1007-1",
+          "started_at": "2026-12-30T22:21:18.809Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 480,
+          "status": "warning",
+          "model": "deterministic-policy",
+          "input_summary": "TEXT (en): \"Streetlight not working near Main Chowk for 4 days.\"",
+          "output_summary": "Extracted UNCONFIRMED (Needs classification) in Unconfirmed, urgency=medium, confidence=90%."
+        },
+        {
+          "span_id": "SPN-1007-2",
+          "started_at": "2026-12-30T22:21:19.289Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Pune City, cat=CAT-01).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.823). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1007-3",
+          "started_at": "2026-12-30T22:21:19.354Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Pune City within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1007-4",
+          "started_at": "2026-12-30T22:21:19.449Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "blocked",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on UNCONFIRMED: sensitive=false, hide_id=false, conf=90%.",
+          "output_summary": "Decision: human_review_hold. Taluka/area could not be matched automatically; held for officer verification."
+        },
+        {
+          "span_id": "SPN-1007-5",
+          "started_at": "2026-12-30T22:21:19.491Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "ok",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 0h vs 72h SLA and historical avg 50h.",
+          "output_summary": "Risk=NOMINAL. Tracking within 3-day SLA target (hist. avg 50h)."
+        },
+        {
+          "span_id": "SPN-1007-6",
+          "started_at": "2026-12-30T22:21:19.529Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-01/lighting + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1007), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XU1-1006",
+      "ticket_ref": "GRV-2026-1006",
+      "created_at": "2026-12-30T04:21:18.707Z",
+      "total_duration_ms": 832,
+      "langfuse_url": "#trace-TRC-MYAP8XU1-1006",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1006-1",
+          "started_at": "2026-12-30T04:21:18.707Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 480,
+          "status": "ok",
+          "model": "gemini-helium",
+          "input_summary": "TEXT (en): \"Issue near community hall since last week, nobody answers at local counter.\"",
+          "output_summary": "Extracted CAT-29 (Caste / Income Certificate Delay) in Loha, urgency=medium, confidence=61%."
+        },
+        {
+          "span_id": "SPN-1006-2",
+          "started_at": "2026-12-30T04:21:19.187Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Loha, cat=CAT-29).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.498). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1006-3",
+          "started_at": "2026-12-30T04:21:19.252Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Loha within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1006-4",
+          "started_at": "2026-12-30T04:21:19.347Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "blocked",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on CAT-29: sensitive=false, hide_id=false, conf=61%.",
+          "output_summary": "Decision: human_review_hold. AI confidence 61% is below auto-action threshold 75%."
+        },
+        {
+          "span_id": "SPN-1006-5",
+          "started_at": "2026-12-30T04:21:19.389Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "warning",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 18h vs 120h SLA and historical avg 91h.",
+          "output_summary": "Risk=AT_RISK. Monitor closely: historical P90 (161h) approaches 120h SLA deadline."
+        },
+        {
+          "span_id": "SPN-1006-6",
+          "started_at": "2026-12-30T04:21:19.427Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-19/eseva + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1006), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XTM-1005",
+      "ticket_ref": "GRV-2026-1005",
+      "created_at": "2026-12-25T00:21:18.707Z",
+      "total_duration_ms": 832,
+      "langfuse_url": "#trace-TRC-MYAP8XTM-1005",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1005-1",
+          "started_at": "2026-12-25T00:21:18.707Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 480,
+          "status": "ok",
+          "model": "gemini-helium",
+          "input_summary": "TEXT (en): \"Deep waterlogged potholes on Bhokar bypass road opposite PHC gate causing daily scooter ac\"",
+          "output_summary": "Extracted CAT-08 (Potholes / Damaged Road) in Bhokar, urgency=high, confidence=86%."
+        },
+        {
+          "span_id": "SPN-1005-2",
+          "started_at": "2026-12-25T00:21:19.187Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Bhokar, cat=CAT-08).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.774). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1005-3",
+          "started_at": "2026-12-25T00:21:19.252Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Bhokar within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1005-4",
+          "started_at": "2026-12-25T00:21:19.347Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "ok",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on CAT-08: sensitive=false, hide_id=false, conf=86%.",
+          "output_summary": "Decision: standard_route. Category CAT-08 requires field-team verification before closure; routed directly to assigned officer."
+        },
+        {
+          "span_id": "SPN-1005-5",
+          "started_at": "2026-12-25T00:21:19.389Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "warning",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 142h vs 168h SLA and historical avg 151h.",
+          "output_summary": "Risk=AT_RISK. Monitor closely: historical P90 (199h) approaches 168h SLA deadline."
+        },
+        {
+          "span_id": "SPN-1005-6",
+          "started_at": "2026-12-25T00:21:19.427Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-04/roads + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1005), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XT9-1004",
+      "ticket_ref": "GRV-2026-1004",
+      "created_at": "2026-12-30T08:21:18.707Z",
+      "total_duration_ms": 1192,
+      "langfuse_url": "#trace-TRC-MYAP8XT9-1004",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1004-1",
+          "started_at": "2026-12-30T08:21:18.707Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 840,
+          "status": "ok",
+          "model": "gemini-helium",
+          "input_summary": "VOICE (mr): \"नांदेड प्रभाग ४ मेन मार्केट रोडजवळ पिण्याच्या पाण्याची पाईपलाईन फुटली असून रस्त्यावर पाणी \"",
+          "output_summary": "Extracted CAT-03 (Pipeline Leakage) in Nanded, urgency=high, confidence=89%."
+        },
+        {
+          "span_id": "SPN-1004-2",
+          "started_at": "2026-12-30T08:21:19.547Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Nanded, cat=CAT-03).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.939). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1004-3",
+          "started_at": "2026-12-30T08:21:19.612Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "warning",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Nanded within 48h window.",
+          "output_summary": "Linked GRV-2026-1004 to Root Incident INC-2026-101 (similarity 0.99, cluster size 2). Zero silent drop."
+        },
+        {
+          "span_id": "SPN-1004-4",
+          "started_at": "2026-12-30T08:21:19.707Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "ok",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on CAT-03: sensitive=false, hide_id=false, conf=89%.",
+          "output_summary": "Decision: standard_route. Category CAT-03 requires field-team verification before closure; routed directly to assigned officer."
+        },
+        {
+          "span_id": "SPN-1004-5",
+          "started_at": "2026-12-30T08:21:19.749Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "warning",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 14h vs 48h SLA and historical avg 43h.",
+          "output_summary": "Risk=BREACH_LIKELY. Pre-emptive breach warning: elapsed 14h with historical P90 79h vs 48h SLA."
+        },
+        {
+          "span_id": "SPN-1004-6",
+          "started_at": "2026-12-30T08:21:19.787Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-02/water + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1004), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XSU-1003",
+      "ticket_ref": "GRV-2026-1003",
+      "created_at": "2026-12-29T08:21:18.707Z",
+      "total_duration_ms": 832,
+      "langfuse_url": "#trace-TRC-MYAP8XSU-1003",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1003-1",
+          "started_at": "2026-12-29T08:21:18.707Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 480,
+          "status": "ok",
+          "model": "gemini-helium",
+          "input_summary": "TEXT (en): \"Drinking water pipeline burst near Main Market Road in Nanded Ward 4 flooding the entire s\"",
+          "output_summary": "Extracted CAT-03 (Pipeline Leakage) in Nanded, urgency=high, confidence=91%."
+        },
+        {
+          "span_id": "SPN-1003-2",
+          "started_at": "2026-12-29T08:21:19.187Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Nanded, cat=CAT-03).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.971). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1003-3",
+          "started_at": "2026-12-29T08:21:19.252Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Nanded within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1003-4",
+          "started_at": "2026-12-29T08:21:19.347Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "ok",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on CAT-03: sensitive=false, hide_id=false, conf=91%.",
+          "output_summary": "Decision: standard_route. Category CAT-03 requires field-team verification before closure; routed directly to assigned officer."
+        },
+        {
+          "span_id": "SPN-1003-5",
+          "started_at": "2026-12-29T08:21:19.389Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "warning",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 38h vs 48h SLA and historical avg 43h.",
+          "output_summary": "Risk=AT_RISK. Monitor closely: historical P90 (79h) approaches 48h SLA deadline."
+        },
+        {
+          "span_id": "SPN-1003-6",
+          "started_at": "2026-12-29T08:21:19.427Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-02/water + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1003), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XSD-1002",
+      "ticket_ref": "GRV-2026-1002",
+      "created_at": "2026-12-30T15:21:18.707Z",
+      "total_duration_ms": 1192,
+      "langfuse_url": "#trace-TRC-MYAP8XSD-1002",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1002-1",
+          "started_at": "2026-12-30T15:21:18.707Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 840,
+          "status": "ok",
+          "model": "gemini-helium",
+          "input_summary": "VOICE (hi): \"गोपनीय शिकायत: किनवट बस स्टैंड के पास शाम को महिलाओं से छेड़छाड़ की घटना हो रही है। मेरा न\"",
+          "output_summary": "Extracted CAT-14 (Harassment / Unsafe Zone) in Kinwat, urgency=critical, confidence=95%."
+        },
+        {
+          "span_id": "SPN-1002-2",
+          "started_at": "2026-12-30T15:21:19.547Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Kinwat, cat=CAT-14).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.98). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1002-3",
+          "started_at": "2026-12-30T15:21:19.612Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Kinwat within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1002-4",
+          "started_at": "2026-12-30T15:21:19.707Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "blocked",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on CAT-14: sensitive=true, hide_id=true, conf=95%.",
+          "output_summary": "Decision: human_review_hold. Mandatory safeguard: sensitive grievances are strictly blocked from auto-closure and routed to Human Review."
+        },
+        {
+          "span_id": "SPN-1002-5",
+          "started_at": "2026-12-30T15:21:19.749Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "warning",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 7h vs 24h SLA and historical avg 23h.",
+          "output_summary": "Risk=AT_RISK. Monitor closely: historical P90 (33h) approaches 24h SLA deadline."
+        },
+        {
+          "span_id": "SPN-1002-6",
+          "started_at": "2026-12-30T15:21:19.787Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-07/wcd-safety + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1002), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    },
+    {
+      "trace_id": "TRC-MYAP8XRO-1001",
+      "ticket_ref": "GRV-2026-1001",
+      "created_at": "2026-12-30T17:21:18.707Z",
+      "total_duration_ms": 832,
+      "langfuse_url": "#trace-TRC-MYAP8XRO-1001",
+      "langfuse_synced": false,
+      "spans": [
+        {
+          "span_id": "SPN-1001-1",
+          "started_at": "2026-12-30T17:21:18.707Z",
+          "name": "1. Multilingual Intake Agent",
+          "stage": "intake",
+          "duration_ms": 480,
+          "status": "ok",
+          "model": "gemini-helium",
+          "input_summary": "TEXT (mr): \"नांदेड मधील प्रभाग २, शिवाजीनगर चौकातील LED स्ट्रीट लाईट बंद आहे, कृपया दुरुस्त करा.\"",
+          "output_summary": "Extracted CAT-01 (Non-Functional Streetlight) in Nanded, urgency=low, confidence=93%."
+        },
+        {
+          "span_id": "SPN-1001-2",
+          "started_at": "2026-12-30T17:21:19.187Z",
+          "name": "2. Case Memory (RAG Retrieval)",
+          "stage": "rag",
+          "duration_ms": 65,
+          "status": "ok",
+          "model": "tfidf-cosine-index",
+          "input_summary": "Query vector across 800 historical cases (taluka=Nanded, cat=CAT-01).",
+          "output_summary": "Retrieved top-4 evidence cases (best similarity 0.762). Supporting evidence only."
+        },
+        {
+          "span_id": "SPN-1001-3",
+          "started_at": "2026-12-30T17:21:19.252Z",
+          "name": "3. Duplicate Detection & Grouping",
+          "stage": "duplicate",
+          "duration_ms": 95,
+          "status": "ok",
+          "model": "lexical-cosine-48h",
+          "input_summary": "Checked active open tickets in Nanded within 48h window.",
+          "output_summary": "No duplicate above threshold (max similarity 0). Unique incident tracking created."
+        },
+        {
+          "span_id": "SPN-1001-4",
+          "started_at": "2026-12-30T17:21:19.347Z",
+          "name": "4. Policy & Safety Gatekeeper",
+          "stage": "policy",
+          "duration_ms": 42,
+          "status": "ok",
+          "model": "deterministic-policy-engine",
+          "input_summary": "Master CSV check on CAT-01: sensitive=false, hide_id=false, conf=93%.",
+          "output_summary": "Decision: auto_resolve. Routine category CAT-01 allows automated work-order dispatch at confidence 93%."
+        },
+        {
+          "span_id": "SPN-1001-5",
+          "started_at": "2026-12-30T17:21:19.389Z",
+          "name": "5. Predictive SLA Intelligence",
+          "stage": "sla",
+          "duration_ms": 38,
+          "status": "ok",
+          "model": "historical-p90-forecaster",
+          "input_summary": "Comparing elapsed 5h vs 72h SLA and historical avg 50h.",
+          "output_summary": "Risk=NOMINAL. Tracking within 3-day SLA target (hist. avg 50h)."
+        },
+        {
+          "span_id": "SPN-1001-6",
+          "started_at": "2026-12-30T17:21:19.427Z",
+          "name": "6. Action Execution & Audit Logger",
+          "stage": "action",
+          "duration_ms": 112,
+          "status": "ok",
+          "model": "mock-webhook-dispatcher",
+          "input_summary": "Dispatching to https://api.mock-civic.local/webhooks/dept-01/lighting + WhatsApp/Email outbox.",
+          "output_summary": "HTTP 202 logged (WH-1001), 2 notifications delivered, immutable AI audit entry written."
+        }
+      ]
+    }
+  ],
+  "webhooks": [
+    {
+      "event_id": "WH-1008",
+      "ticket_ref": "GRV-2026-1008",
+      "department_id": "DEPT-01",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-01/lighting",
+      "timestamp": "2026-12-30T22:21:18.831Z",
+      "status_code": 202,
+      "event_type": "confidential.human_review_required",
+      "payload": {
+        "ticket_ref": "GRV-2026-1008",
+        "department_id": "DEPT-01",
+        "taluka": "Pune City",
+        "category_id": "CAT-01",
+        "root_incident_id": null,
+        "masked_citizen_id": "CIT-1008",
+        "priority": "medium",
+        "sla_risk": "nominal"
+      }
+    },
+    {
+      "event_id": "WH-1007",
+      "ticket_ref": "GRV-2026-1007",
+      "department_id": "DEPT-01",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-01/lighting",
+      "timestamp": "2026-12-30T22:21:18.809Z",
+      "status_code": 202,
+      "event_type": "confidential.human_review_required",
+      "payload": {
+        "ticket_ref": "GRV-2026-1007",
+        "department_id": "DEPT-01",
+        "taluka": "Pune City",
+        "category_id": "CAT-01",
+        "root_incident_id": null,
+        "masked_citizen_id": "CIT-1007",
+        "priority": "medium",
+        "sla_risk": "nominal"
+      }
+    },
+    {
+      "event_id": "WH-1006",
+      "ticket_ref": "GRV-2026-1006",
+      "department_id": "DEPT-19",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-19/eseva",
+      "timestamp": "2026-12-30T04:21:18.707Z",
+      "status_code": 202,
+      "event_type": "confidential.human_review_required",
+      "payload": {
+        "ticket_ref": "GRV-2026-1006",
+        "department_id": "DEPT-19",
+        "taluka": "Loha",
+        "category_id": "CAT-29",
+        "root_incident_id": null,
+        "masked_citizen_id": "CIT-1006",
+        "priority": "medium",
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "event_id": "WH-1005",
+      "ticket_ref": "GRV-2026-1005",
+      "department_id": "DEPT-04",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-04/roads",
+      "timestamp": "2026-12-25T00:21:18.707Z",
+      "status_code": 202,
+      "event_type": "ticket.assigned",
+      "payload": {
+        "ticket_ref": "GRV-2026-1005",
+        "department_id": "DEPT-04",
+        "taluka": "Bhokar",
+        "category_id": "CAT-08",
+        "root_incident_id": null,
+        "masked_citizen_id": "CIT-1005",
+        "priority": "high",
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "event_id": "WH-1004",
+      "ticket_ref": "GRV-2026-1004",
+      "department_id": "DEPT-02",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-02/water",
+      "timestamp": "2026-12-30T08:21:18.707Z",
+      "status_code": 202,
+      "event_type": "incident.duplicate_linked",
+      "payload": {
+        "ticket_ref": "GRV-2026-1004",
+        "department_id": "DEPT-02",
+        "taluka": "Nanded",
+        "category_id": "CAT-03",
+        "root_incident_id": "INC-2026-101",
+        "masked_citizen_id": "CIT-1004",
+        "priority": "high",
+        "sla_risk": "breach_likely"
+      }
+    },
+    {
+      "event_id": "WH-1003",
+      "ticket_ref": "GRV-2026-1003",
+      "department_id": "DEPT-02",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-02/water",
+      "timestamp": "2026-12-29T08:21:18.707Z",
+      "status_code": 202,
+      "event_type": "ticket.assigned",
+      "payload": {
+        "ticket_ref": "GRV-2026-1003",
+        "department_id": "DEPT-02",
+        "taluka": "Nanded",
+        "category_id": "CAT-03",
+        "root_incident_id": null,
+        "masked_citizen_id": "CIT-1003",
+        "priority": "high",
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "event_id": "WH-1002",
+      "ticket_ref": "GRV-2026-1002",
+      "department_id": "DEPT-07",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-07/wcd-safety",
+      "timestamp": "2026-12-30T15:21:18.707Z",
+      "status_code": 202,
+      "event_type": "confidential.human_review_required",
+      "payload": {
+        "ticket_ref": "GRV-2026-1002",
+        "department_id": "DEPT-07",
+        "taluka": "Kinwat",
+        "category_id": "CAT-14",
+        "root_incident_id": null,
+        "masked_citizen_id": "ANON-3706",
+        "priority": "critical",
+        "sla_risk": "at_risk"
+      }
+    },
+    {
+      "event_id": "WH-1001",
+      "ticket_ref": "GRV-2026-1001",
+      "department_id": "DEPT-01",
+      "endpoint": "https://api.mock-civic.local/webhooks/dept-01/lighting",
+      "timestamp": "2026-12-30T17:21:18.707Z",
+      "status_code": 202,
+      "event_type": "ticket.auto_resolved_dispatch",
+      "payload": {
+        "ticket_ref": "GRV-2026-1001",
+        "department_id": "DEPT-01",
+        "taluka": "Nanded",
+        "category_id": "CAT-01",
+        "root_incident_id": null,
+        "masked_citizen_id": "CIT-1001",
+        "priority": "low",
+        "sla_risk": "nominal"
+      }
+    }
+  ],
+  "notifications": [
+    {
+      "notification_id": "NTF-WA-1008",
+      "ticket_ref": "GRV-2026-1008",
+      "channel": "whatsapp",
+      "recipient": "+91-*****-2345",
+      "language": "en",
+      "timestamp": "2026-12-30T22:21:18.831Z",
+      "message": "Grievance GRV-2026-1008 has been routed to Municipal Lighting & Electrical (under officer review). Expected response: 3 day(s).",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1008",
+      "ticket_ref": "GRV-2026-1008",
+      "channel": "email",
+      "recipient": "lighting@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-30T22:21:18.831Z",
+      "message": "[HUMAN_REVIEW_HOLD] GRV-2026-1008 assigned in Pune City — Non-functional streetlight near Main Chowk.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1007",
+      "ticket_ref": "GRV-2026-1007",
+      "channel": "whatsapp",
+      "recipient": "ANONYMOUS",
+      "language": "en",
+      "timestamp": "2026-12-30T22:21:18.809Z",
+      "message": "Grievance GRV-2026-1007 has been routed to Municipal Lighting & Electrical (under officer review). Expected response: 3 day(s).",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1007",
+      "ticket_ref": "GRV-2026-1007",
+      "channel": "email",
+      "recipient": "lighting@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-30T22:21:18.809Z",
+      "message": "[HUMAN_REVIEW_HOLD] GRV-2026-1007 assigned in Pune City — Non-functional streetlight near Main Chowk.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1006",
+      "ticket_ref": "GRV-2026-1006",
+      "channel": "whatsapp",
+      "recipient": "+91-*****-6320",
+      "language": "en",
+      "timestamp": "2026-12-30T04:21:18.707Z",
+      "message": "Grievance GRV-2026-1006 has been routed to Citizen Certificate & e-Seva Kendra (under officer review). Expected response: 5 day(s).",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1006",
+      "ticket_ref": "GRV-2026-1006",
+      "channel": "email",
+      "recipient": "eseva@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-30T04:21:18.707Z",
+      "message": "[HUMAN_REVIEW_HOLD] GRV-2026-1006 assigned in Loha — Low-confidence ambiguous complaint; routed to human review for clarification.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1005",
+      "ticket_ref": "GRV-2026-1005",
+      "channel": "whatsapp",
+      "recipient": "+91-*****-7412",
+      "language": "en",
+      "timestamp": "2026-12-25T00:21:18.707Z",
+      "message": "Grievance GRV-2026-1005 has been routed to Public Works & Roads (open). Expected response: 7 day(s).",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1005",
+      "ticket_ref": "GRV-2026-1005",
+      "channel": "email",
+      "recipient": "pwd@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-25T00:21:18.707Z",
+      "message": "[OPEN] GRV-2026-1005 assigned in Bhokar — Severe bypass road potholes near Bhokar PHC approaching SLA deadline.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1004",
+      "ticket_ref": "GRV-2026-1004",
+      "channel": "whatsapp",
+      "recipient": "+91-*****-5188",
+      "language": "mr",
+      "timestamp": "2026-12-30T08:21:18.707Z",
+      "message": "तुमची तक्रार GRV-2026-1004 Water Supply & Pipeline Board कडे अधिकारी तपासणीसाठी सुपूर्द करण्यात आली आहे. ",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1004",
+      "ticket_ref": "GRV-2026-1004",
+      "channel": "email",
+      "recipient": "water@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-30T08:21:18.707Z",
+      "message": "[OPEN] GRV-2026-1004 assigned in Nanded — Duplicate pipeline burst report near Main Market Road, linked to active incident cluster.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1003",
+      "ticket_ref": "GRV-2026-1003",
+      "channel": "whatsapp",
+      "recipient": "+91-*****-5110",
+      "language": "en",
+      "timestamp": "2026-12-29T08:21:18.707Z",
+      "message": "Grievance GRV-2026-1003 has been routed to Water Supply & Pipeline Board (open). Expected response: 2 day(s).",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1003",
+      "ticket_ref": "GRV-2026-1003",
+      "channel": "email",
+      "recipient": "water@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-29T08:21:18.707Z",
+      "message": "[OPEN] GRV-2026-1003 assigned in Nanded — Main drinking water pipeline burst flooding Main Market Road in Nanded Ward 4.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1002",
+      "ticket_ref": "GRV-2026-1002",
+      "channel": "whatsapp",
+      "recipient": "HIDDEN-BY-POLICY",
+      "language": "hi",
+      "timestamp": "2026-12-30T15:21:18.707Z",
+      "message": "आपकी शिकायत GRV-2026-1002 Women & Child Safety Cell को वरिष्ठ अधिकारी की समीक्षा के लिए भेजी गई है। आपकी पहचान पूरी तरह गोपनीय रखी गई है।",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1002",
+      "ticket_ref": "GRV-2026-1002",
+      "channel": "email",
+      "recipient": "wcd-safety@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-30T15:21:18.707Z",
+      "message": "[HUMAN_REVIEW_HOLD] GRV-2026-1002 assigned in Kinwat — Confidential harassment report near Kinwat Bus Stand; mandatory human protection review.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-WA-1001",
+      "ticket_ref": "GRV-2026-1001",
+      "channel": "whatsapp",
+      "recipient": "+91-*****-1004",
+      "language": "mr",
+      "timestamp": "2026-12-30T17:21:18.707Z",
+      "message": "तुमची तक्रार GRV-2026-1001 (Municipal Lighting & Electrical) स्वीकारली आहे आणि दुरुस्तीचे काम विभागाकडे पाठवले आहे. काम पूर्ण झाल्याची खात्री होईपर्यंत तुम्ही पुन्हा तक्रार उघडू शकता.",
+      "status": "delivered"
+    },
+    {
+      "notification_id": "NTF-EM-1001",
+      "ticket_ref": "GRV-2026-1001",
+      "channel": "email",
+      "recipient": "lighting@nanded-civic.example",
+      "language": "en",
+      "timestamp": "2026-12-30T17:21:18.707Z",
+      "message": "[AUTO_RESOLVED] GRV-2026-1001 assigned in Nanded — Non-functional LED streetlight in Nanded Ward 2; high confidence routine repair.",
+      "status": "delivered"
+    }
+  ],
+  "officer_auth": null,
+  "policy_versions": [
+    {
+      "version": 1,
+      "label": "V1 — Baseline Master Policy",
+      "summary": "Initial policy seeded from grievance_category_master.csv and department_directory.csv.",
+      "status": "active",
+      "applied_at": "2026-01-01T00:00:00.000Z",
+      "applied_by": "system",
+      "idempotency_key": "policy-v1-baseline",
+      "schema_config": {
+        "category_overrides": [],
+        "required_fields": []
+      },
+      "affected_tickets_count": 0
+    }
+  ],
+  "citizens": [],
+  "citizen_notifications": [
+    {
+      "notification_id": "CNTF-MYAP8XVI-C12C",
+      "citizen_id": "CIT-OWNER-1",
+      "ticket_ref": "GRV-2026-1008",
+      "title": "Grievance GRV-2026-1008 Registered",
+      "status_update": "human_review_hold",
+      "explanation": "Your grievance has been registered and assigned to Municipal Lighting & Electrical.",
+      "created_at": "2026-12-30T22:21:18.846Z",
+      "read": false,
+      "event_key": "GRV-2026-1008:registered"
+    }
+  ],
+  "escalation_events": [],
+  "grievance_tasks": [],
+  "task_handoffs": [],
+  "evidence_items": [],
+  "citizen_drafts": [],
+  "hotspot_reviews": []
+}

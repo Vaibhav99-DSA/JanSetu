@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/images/jansetu-favicon.png" />
+    <title>JanSetu — Grievance Redressal Ecosystem</title>
+    <meta
+      name="description"
+      content="Autonomous multi-agent civic grievance redressal ecosystem with multilingual voice and text intake, RAG case memory, duplicate incident grouping, policy gatekeeping, predictive SLA alerts, and full observability."
+    />
+    <meta property="og:title" content="JanSetu — Grievance Redressal Ecosystem" />
+    <meta
+      property="og:description"
+      content="Autonomous multi-agent civic grievance redressal ecosystem with multilingual voice and text intake, RAG case memory, duplicate incident grouping, policy gatekeeping, predictive SLA alerts, and full observability."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/src/assets/images/jansetu_preview_1798465044571.jpg" />
+    <meta property="og:image:alt" content="JanSetu civic governance bridge connecting citizens and municipal offices" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/src/assets/images/jansetu_preview_1798465044571.jpg" />
+    <link rel="preload" as="image" href="/src/assets/images/jansetu_preview_1798465044571.jpg" fetchpriority="high" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body { margin: 0; background-color: #f6f7f9; color: #0f172a; }
+      .js-boot-shell {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-color: #f6f7f9;
+        font-family: "DM Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+        box-sizing: border-box;
+      }
+      .js-boot-card {
+        width: 100%;
+        max-width: 560px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        box-sizing: border-box;
+      }
+      .js-boot-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .js-boot-mark {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: #1e3a8a;
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .js-boot-title {
+        font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+        color: #0f172a;
+        margin: 0;
+      }
+      .js-boot-sub {
+        font-size: 12px;
+        color: #64748b;
+        margin: 2px 0 0;
+      }
+      .js-boot-media {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+        background: #f1f5f9;
+        margin-bottom: 18px;
+      }
+      .js-boot-media img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .js-boot-track {
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        overflow: hidden;
+        margin-bottom: 12px;
+      }
+      .js-boot-bar {
+        width: 38%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #1e3a8a, #3b82f6);
+        animation: js-boot-slide 1.5s ease-in-out infinite;
+      }
+      .js-boot-status {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: #475569;
+      }
+      .js-boot-status strong {
+        color: #0f172a;
+        font-weight: 600;
+      }
+      .js-boot-note {
+        color: #64748b;
+      }
+      @keyframes js-boot-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(280%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .js-boot-bar {
+          width: 60%;
+          animation: none;
+          transform: none;
+        }
+      }
+    </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:wght@600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#F6F7F9] text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
+    <div id="root">
+      <div class="js-boot-shell" role="status" aria-live="polite" aria-label="Loading JanSetu">
+        <div class="js-boot-card">
+          <div class="js-boot-head">
+            <div class="js-boot-mark" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </div>
+            <div>
+              <h1 class="js-boot-title">JanSetu</h1>
+              <p class="js-boot-sub">Autonomous Grievance Redressal Ecosystem</p>
+            </div>
+          </div>
+          <div class="js-boot-media">
+            <img
+              src="/src/assets/images/jansetu_preview_1798465044571.jpg"
+              alt="JanSetu civic governance bridge connecting citizens and municipal offices"
+              width="1280"
+              height="720"
+              fetchpriority="high"
+              decoding="async"
+            />
+          </div>
+          <div class="js-boot-track" aria-hidden="true">
+            <div class="js-boot-bar"></div>
+          </div>
+          <div class="js-boot-status">
+            <strong>Starting JanSetu workspace…</strong>
+            <span class="js-boot-note">First load may take a moment while the server wakes up.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

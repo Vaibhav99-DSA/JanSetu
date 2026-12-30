@@ -1,0 +1,18 @@
+# Runtime & Package Requirements
+Node.js >= 20.0.0
+npm >= 10.0.0
+PostgreSQL >= 14.0 (optional for local dev)
+
+# Core Dependencies (managed via package.json)
+react
+react-dom
+express
+@google/genai
+pg
+zod
+leaflet
+lucide-react
+tailwindcss
+vite
+tsx
+typescript
