@@ -8,8 +8,7 @@ import {
   validateFieldAnswers,
 } from './policySnapshotLoader';
 
-const LAB_DIR =
-  'C:/Users/yashb/.gemini/antigravity/brain/ee01e8f9-6e53-4ace-9306-9f5660e1164e/scratch/policy_updates';
+const LAB_DIR = path.resolve(process.cwd(), 'data', 'policy_fixtures');
 
 const hasLab = fs.existsSync(LAB_DIR);
 
