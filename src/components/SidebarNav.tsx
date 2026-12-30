@@ -7,9 +7,9 @@ import {
   LogOut,
   MessageSquarePlus,
   RotateCcw,
-  ShieldCheck,
   X,
 } from 'lucide-react';
+import { JanSetuLogo } from './JanSetuLogo';
 import { UI_STRINGS } from '../core/i18n';
 import type { OverviewMetrics, SupportedLanguage } from '../core/types';
 
@@ -99,14 +99,9 @@ export function SidebarNav({
         }`}
         aria-label="Workspace navigation"
       >
-        <div className="flex h-16 items-center justify-between border-b border-[var(--js-border)] px-5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--js-btn-primary)] text-[var(--js-btn-primary-text)]">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
-              JanSetu
-            </span>
+        <div className="flex h-20 items-center justify-between border-b border-[var(--js-border)] px-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <JanSetuLogo heightClass="h-10 sm:h-11" />
           </div>
           <button
             type="button"
