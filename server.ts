@@ -23,6 +23,7 @@ import {
   transcribeVoiceAudio,
 } from './server/gemini';
 import { classifyGeminiError, runFallbackIntakeAnalysis } from './server/fallbackAnalyzer';
+import { applyEscalationTransition } from './server/escalationEngine';
 import { GrievanceStore } from './server/store';
 
 const app = express();
@@ -703,15 +704,31 @@ app.post('/api/tickets/track', trackLimiter, (req, res) => {
   res.json({ ticket: view });
 });
 
-app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req, res) => {
+async function handleConfirmDraft(
+  req: express.Request,
+  res: express.Response,
+  options: { citizenId?: string; submissionMode: 'registered' | 'anonymous' },
+) {
   try {
-  const parsed = ConfirmDraftSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid draft payload.', details: parsed.error.flatten() });
-    return;
-  }
+    const parsed = ConfirmDraftSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid draft payload.', details: parsed.error.flatten() });
+      return;
+    }
 
-  const draft = parsed.data.draft as DraftComplaint;
+    const rawDraft = parsed.data.draft as DraftComplaint;
+    const isAnonymous = options.submissionMode === 'anonymous';
+    const draft: DraftComplaint = isAnonymous
+      ? {
+          ...rawDraft,
+          citizen_name: undefined,
+          citizen_contact: undefined,
+        }
+      : rawDraft;
+    if (isAnonymous) {
+      delete (draft as unknown as Record<string, unknown>).citizen_id;
+      delete (draft as unknown as Record<string, unknown>).citizenId;
+    }
 
   const effectiveCats = store.getEffectiveCategories();
   if (draft.category_id) {
@@ -799,7 +816,8 @@ app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req,
     embedding,
     modelName: intakeModel,
     deferLangfuseSync: true,
-    citizenId: res.locals.citizenId,
+    citizenId: isAnonymous ? undefined : options.citizenId,
+    submissionMode: options.submissionMode,
   });
 
   // Return ONLY the citizen's own sanitized receipt view and private tracking code (never full app state)
@@ -840,11 +858,25 @@ app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req,
   void Promise.allSettled(bgTasks);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to confirm grievance.';
-    console.error('[POST /api/tickets/confirm]', err);
+    console.error(`[POST /api/tickets/${options.submissionMode === 'anonymous' ? 'anonymous' : 'confirm'}]`, err);
     if (!res.headersSent) {
       res.status(500).json({ error: message });
     }
   }
+}
+
+app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req, res) => {
+  await handleConfirmDraft(req, res, {
+    citizenId: res.locals.citizenId,
+    submissionMode: 'registered',
+  });
+});
+
+app.post('/api/tickets/anonymous', confirmLimiter, async (req, res) => {
+  await handleConfirmDraft(req, res, {
+    citizenId: undefined,
+    submissionMode: 'anonymous',
+  });
 });
 
 app.get('/api/tickets/:ref', requireOfficerAuth, (req, res) => {
@@ -905,9 +937,10 @@ app.post('/api/tickets/:ref/citizen-action', trackLimiter, async (req, res) => {
     const updated = store.recordOfficerOrCitizenAction({
       refNumber: ticket.ref_number,
       actor: 'CITIZEN',
-      actorName: ticket.identity_hidden
-        ? ticket.policy_gate.masked_citizen_id
-        : parsed.data.citizenName || ticket.citizen_display_name,
+      actorName:
+        ticket.submission_mode === 'anonymous'
+          ? 'Anonymous Citizen'
+          : ticket.policy_gate.masked_citizen_id || 'Citizen',
       nextStatus: transition.nextStatus,
       summary: transition.summary,
       note: parsed.data.reason,
@@ -1166,6 +1199,17 @@ app.post('/api/tickets/:ref/officer-action', requireOfficerAuth, async (req, res
   }
 
   try {
+    if (parsed.data.action === 'escalate') {
+      const dept = store.departments.find((d) => d.department_id === ticket.department_id);
+      const currentTier = (ticket.escalation_level ?? 1) as 1 | 2 | 3;
+      applyEscalationTransition({
+        ticket,
+        department: dept,
+        existingEvents: [],
+        triggerKey: `manual:${ticket.ref_number}:t${currentTier}:${Date.now()}`,
+        reason: parsed.data.note || 'Manual escalation by duty officer.',
+      });
+    }
     const updated = store.recordOfficerOrCitizenAction({
       refNumber: ticket.ref_number,
       actor: 'HUMAN_OFFICER',
