@@ -183,6 +183,24 @@ export async function confirmGrievanceDraft(draft: DraftComplaint): Promise<{
   return handleJson(res);
 }
 
+export async function confirmAnonymousGrievanceDraft(draft: DraftComplaint): Promise<{
+  ticket: CitizenTicketView;
+  tracking_code: string;
+  ack_message?: string;
+}> {
+  const cleanDraft: DraftComplaint = {
+    ...draft,
+    citizen_name: undefined,
+    citizen_contact: undefined,
+  };
+  const res = await fetch(apiUrl('/api/tickets/anonymous'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ draft: cleanDraft }),
+  });
+  return handleJson(res);
+}
+
 export async function trackCitizenTicket(payload: {
   refNumber: string;
   trackingCode: string;

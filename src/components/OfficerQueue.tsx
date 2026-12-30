@@ -501,6 +501,15 @@ export function OfficerQueue({
                       {selectedTicket.citizen_display_name}
                     </strong>
                   </span>
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                      selectedTicket.submission_mode === 'anonymous'
+                        ? 'bg-slate-200 text-slate-700'
+                        : 'bg-blue-100 text-blue-800'
+                    }`}
+                  >
+                    {selectedTicket.submission_mode === 'anonymous' ? 'Anonymous' : 'Registered'}
+                  </span>
                   <span aria-hidden="true">·</span>
                   <span>Sentiment: {selectedTicket.sentiment}</span>
                   <span aria-hidden="true">·</span>
