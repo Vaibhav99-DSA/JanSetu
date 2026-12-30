@@ -6,8 +6,12 @@ import { z } from 'zod';
 import { transitionTicketStatus } from './src/core/grievanceLogic';
 import type { DraftComplaint, SupportedLanguage } from './src/core/types';
 import {
+  CITIZEN_COOKIE_NAME,
+  createCitizenSession,
   createOfficerSession,
+  revokeCitizenSession,
   revokeOfficerSession,
+  verifyCitizenSession,
   verifyOfficerSession,
 } from './server/auth';
 import {
@@ -17,6 +21,7 @@ import {
   runIntakeAgent,
   transcribeVoiceAudio,
 } from './server/gemini';
+import { classifyGeminiError, runFallbackIntakeAnalysis } from './server/fallbackAnalyzer';
 import { GrievanceStore } from './server/store';
 
 const app = express();
@@ -83,6 +88,36 @@ function requireOfficerAuth(
   next();
 }
 
+function requireCitizenAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+) {
+  const session = verifyCitizenSession(req.headers.cookie, req.headers.authorization);
+  if (!session) {
+    res.status(401).json({ error: 'Citizen sign-in required.' });
+    return;
+  }
+  res.locals.citizenId = session.citizenId;
+  res.locals.citizenEmail = session.email;
+  next();
+}
+
+function setCitizenCookie(res: express.Response, token: string, maxAgeSec: number) {
+  const isProd = process.env.NODE_ENV === 'production';
+  res.setHeader(
+    'Set-Cookie',
+    `${CITIZEN_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isProd ? '; Secure' : ''}`,
+  );
+}
+
+function clearCitizenCookie(res: express.Response) {
+  res.setHeader(
+    'Set-Cookie',
+    `${CITIZEN_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+  );
+}
+
 const CORS_ALLOWED_ORIGINS = new Set(
   (process.env.CORS_ALLOWED_ORIGINS ?? '')
     .split(',')
@@ -112,6 +147,7 @@ app.use('/api', (req, res, next) => {
 
   if (typeof origin === 'string' && isAllowedCorsOrigin(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
     res.setHeader('Access-Control-Max-Age', '86400');
@@ -163,12 +199,17 @@ const ConfirmDraftSchema = z.object({
     citizen_contact: z.string().optional(),
     category_unknown: z.boolean().optional(),
     taluka_unknown: z.boolean().optional(),
+    extra_fields: z.record(z.string(), z.string()).optional(),
+    ai_recommended_category_id: z.string().optional(),
+    ai_recommended_category_name: z.string().optional(),
+    ai_recommended_subcategory: z.string().optional(),
+    idempotency_key: z.string().min(4).max(128).optional(),
   }),
 });
 
 const CitizenActionSchema = z.object({
   action: z.enum(['confirm', 'dispute']),
-  tracking_code: z.string().min(4).max(64),
+  tracking_code: z.string().min(4).max(64).optional(),
   reason: z.string().max(1000).optional(),
   citizenName: z.string().max(120).optional(),
 });
@@ -216,6 +257,36 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/public/bootstrap', (_req, res) => {
   res.json(store.getPublicBootstrap());
+});
+
+app.get('/api/policies/active', (_req, res) => {
+  res.json({ policy: store.getActivePolicy() });
+});
+
+app.get('/api/policies/history', requireOfficerAuth, (_req, res) => {
+  res.json({
+    active: store.getActivePolicy(),
+    history: store.getPolicyHistory(),
+  });
+});
+
+app.post('/api/policies/apply', requireOfficerAuth, async (req, res) => {
+  try {
+    const result = await store.applyPolicyUpdate(req.body, res.locals.officerEmail || 'officer');
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(result.status).json({
+      policy: result.policy,
+      idempotent: result.idempotent ?? false,
+      recalculated_tickets: result.recalculated_tickets ?? 0,
+      history: store.getPolicyHistory(),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to apply policy update.';
+    res.status(500).json({ error: message });
+  }
 });
 
 app.post('/api/auth/setup-officer', authLimiter, async (req, res) => {
@@ -277,6 +348,127 @@ app.get('/api/auth/me', requireOfficerAuth, (_req, res) => {
     authenticated: true,
     email: res.locals.officerEmail,
   });
+});
+
+const CitizenRegisterSchema = z.object({
+  full_name: z.string().min(2).max(120),
+  mobile: z.string().min(10).max(15),
+  email: z.string().email().max(160),
+  password: z.string().min(8).max(200),
+  address: z.string().min(3).max(300),
+  district: z.string().min(2).max(100),
+  taluka: z.string().min(2).max(100),
+  ward_number: z.string().max(40).optional(),
+});
+
+const CitizenLoginSchema = z.object({
+  identifier: z.string().min(3).max(160),
+  password: z.string().min(1).max(200),
+});
+
+app.post('/api/citizen/auth/register', authLimiter, async (req, res) => {
+  const parsed = CitizenRegisterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please fill in all required registration fields (password min 8 chars).' });
+    return;
+  }
+  const result = await store.registerCitizen(parsed.data);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  const session = createCitizenSession(result.citizen.citizen_id, result.citizen.email);
+  setCitizenCookie(res, session.token, session.maxAgeSec);
+  res.status(201).json({ citizen: result.citizen, token: session.token, expires_at: session.expiresAt });
+});
+
+app.post('/api/citizen/auth/login', authLimiter, (req, res) => {
+  const parsed = CitizenLoginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Enter your email/mobile and password.' });
+    return;
+  }
+  const result = store.loginCitizen(parsed.data.identifier, parsed.data.password);
+  if (!result.ok) {
+    res.status(401).json({ error: result.error });
+    return;
+  }
+  const session = createCitizenSession(result.citizen.citizen_id, result.citizen.email);
+  setCitizenCookie(res, session.token, session.maxAgeSec);
+  res.json({ citizen: result.citizen, token: session.token, expires_at: session.expiresAt });
+});
+
+app.post('/api/citizen/auth/logout', (req, res) => {
+  revokeCitizenSession(req.headers.cookie, req.headers.authorization);
+  clearCitizenCookie(res);
+  res.json({ ok: true });
+});
+
+app.get('/api/citizen/auth/me', requireCitizenAuth, (_req, res) => {
+  const profile = store.getCitizenProfile(res.locals.citizenId);
+  if (!profile) {
+    res.status(401).json({ error: 'Citizen session invalid.' });
+    return;
+  }
+  res.json({ authenticated: true, citizen: profile });
+});
+
+app.get('/api/citizen/tickets', requireCitizenAuth, (_req, res) => {
+  res.json({ tickets: store.getCitizenTickets(res.locals.citizenId) });
+});
+
+app.get('/api/citizen/drafts', requireCitizenAuth, (_req, res) => {
+  res.json({ drafts: store.listCitizenDrafts(res.locals.citizenId) });
+});
+
+app.get('/api/citizen/drafts/:draftId', requireCitizenAuth, (req, res) => {
+  const record = store.getCitizenDraft(res.locals.citizenId, req.params.draftId);
+  if (!record) {
+    res.status(404).json({ error: 'Draft not found.' });
+    return;
+  }
+  res.json({ draft: record });
+});
+
+app.post('/api/citizen/drafts', requireCitizenAuth, async (req, res) => {
+  const parsed = ConfirmDraftSchema.safeParse({ draft: req.body?.draft ?? req.body });
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid draft payload.' });
+    return;
+  }
+  const result = await store.saveCitizenDraft(res.locals.citizenId, parsed.data.draft as DraftComplaint);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ draft: result.record, drafts: store.listCitizenDrafts(res.locals.citizenId) });
+});
+
+app.delete('/api/citizen/drafts/:draftId', requireCitizenAuth, async (req, res) => {
+  const result = await store.deleteCitizenDraft(res.locals.citizenId, req.params.draftId);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ ok: true, drafts: store.listCitizenDrafts(res.locals.citizenId) });
+});
+
+app.get('/api/citizen/notifications', requireCitizenAuth, (_req, res) => {
+  res.json(store.getCitizenNotifications(res.locals.citizenId));
+});
+
+app.post('/api/citizen/notifications/:id/read', requireCitizenAuth, async (req, res) => {
+  const ok = await store.markCitizenNotificationRead(res.locals.citizenId, req.params.id);
+  if (!ok) {
+    res.status(404).json({ error: 'Notification not found.' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/citizen/notifications/read-all', requireCitizenAuth, async (_req, res) => {
+  const updated = await store.markAllCitizenNotificationsRead(res.locals.citizenId);
+  res.json({ ok: true, updated });
 });
 
 app.get('/api/state', requireOfficerAuth, (_req, res) => {
@@ -350,11 +542,15 @@ app.post('/api/intake/draft', intakeLimiter, async (req, res) => {
   }
 
   if (!isGeminiConfigured()) {
-    res.status(503).json({
-      error:
-        'GEMINI_API_KEY is not configured. Please verify your API key in Settings > Secrets to run live multilingual intake.',
-      code: 'GEMINI_NOT_CONFIGURED',
+    const fallback = runFallbackIntakeAnalysis({
+      text,
+      preferredLanguage: preferredLanguage as SupportedLanguage | undefined,
+      categories: store.getEffectiveCategories(),
+      citizenName,
+      citizenContact,
+      fallbackReason: 'gemini_not_configured',
     });
+    res.json(fallback);
     return;
   }
 
@@ -364,15 +560,28 @@ app.post('/api/intake/draft', intakeLimiter, async (req, res) => {
       audioBase64,
       audioMimeType,
       preferredLanguage: preferredLanguage as SupportedLanguage | undefined,
-      categories: store.categories,
+      categories: store.getEffectiveCategories(),
+      requiredFields: store.getActivePolicy().schema_config?.required_fields ?? [],
       citizenName,
       citizenContact,
     });
+    result.draft.analysis_provider = 'gemini';
+    result.draft.analysis_status =
+      result.draft.category_unknown || result.draft.taluka_unknown ? 'needs_review' : 'completed';
+    result.draft.analyzed_at = new Date().toISOString();
     res.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to process complaint with Gemini.';
-    console.error('[POST /api/intake/draft]', message);
-    res.status(502).json({ error: message });
+    const classified = classifyGeminiError(err);
+    console.warn('[POST /api/intake/draft] Gemini failed, activating fallback:', classified.reason);
+    const fallback = runFallbackIntakeAnalysis({
+      text,
+      preferredLanguage: preferredLanguage as SupportedLanguage | undefined,
+      categories: store.getEffectiveCategories(),
+      citizenName,
+      citizenContact,
+      fallbackReason: classified.reason,
+    });
+    res.json(fallback);
   }
 });
 
@@ -424,7 +633,7 @@ app.post('/api/tickets/track', trackLimiter, (req, res) => {
   res.json({ ticket: view });
 });
 
-app.post('/api/tickets/confirm', confirmLimiter, async (req, res) => {
+app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req, res) => {
   const parsed = ConfirmDraftSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid draft payload.', details: parsed.error.flatten() });
@@ -432,6 +641,43 @@ app.post('/api/tickets/confirm', confirmLimiter, async (req, res) => {
   }
 
   const draft = parsed.data.draft as DraftComplaint;
+
+  const effectiveCats = store.getEffectiveCategories();
+  if (draft.category_id) {
+    const matched = effectiveCats.find((c) => c.category_id === draft.category_id);
+    if (!matched) {
+      res.status(400).json({ error: `Invalid category_id "${draft.category_id}".` });
+      return;
+    }
+    if (draft.subcategory && matched.subcategory !== draft.subcategory) {
+      res.status(400).json({
+        error: `Subcategory "${draft.subcategory}" does not belong to category "${matched.category_name}".`,
+      });
+      return;
+    }
+  }
+
+  // Validate any dynamically required fields from the active policy
+  const activePolicy = store.getActivePolicy();
+  const requiredFields = activePolicy.schema_config?.required_fields ?? [];
+  for (const field of requiredFields) {
+    if (!field.required) continue;
+    if (
+      field.applies_to_categories &&
+      field.applies_to_categories.length > 0 &&
+      !field.applies_to_categories.includes(draft.category_id)
+    ) {
+      continue;
+    }
+    const val = draft.extra_fields?.[field.key]?.trim();
+    if (!val) {
+      res.status(400).json({
+        error: `Missing required policy field "${field.label}": ${field.question}`,
+        missing_field: field.key,
+      });
+      return;
+    }
+  }
 
   // Bounded 2.5s embedding call so submission never stalls on upstream embedding latency
   const embedding = await generateEmbeddingVector(
@@ -451,6 +697,7 @@ app.post('/api/tickets/confirm', confirmLimiter, async (req, res) => {
     embedding,
     modelName: intakeModel,
     deferLangfuseSync: true,
+    citizenId: res.locals.citizenId,
   });
 
   // Return ONLY the citizen's own sanitized receipt view and private tracking code (never full app state)
@@ -509,16 +756,29 @@ app.get('/api/tickets/:ref', requireOfficerAuth, (req, res) => {
 app.post('/api/tickets/:ref/citizen-action', trackLimiter, async (req, res) => {
   const parsed = CitizenActionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid citizen action payload. Include your private tracking code.' });
+    res.status(400).json({ error: 'Invalid citizen action payload.' });
     return;
   }
-  const ticket = store.verifyCitizenOwnership(req.params.ref, parsed.data.tracking_code);
-  if (!ticket) {
+  const baseTicket = store.getTicket(req.params.ref);
+  if (!baseTicket) {
+    res.status(404).json({ error: `Ticket ${req.params.ref} not found.` });
+    return;
+  }
+  const citizenSession = verifyCitizenSession(req.headers.cookie, req.headers.authorization);
+  const ownsBySession = Boolean(
+    citizenSession && baseTicket.citizen_id && baseTicket.citizen_id === citizenSession.citizenId,
+  );
+  const ownsByTrackingCode = Boolean(
+    parsed.data.tracking_code &&
+      store.verifyCitizenOwnership(req.params.ref, parsed.data.tracking_code),
+  );
+  if (!ownsBySession && !ownsByTrackingCode) {
     res.status(403).json({
-      error: 'Invalid reference number or private tracking code.',
+      error: 'Unauthorized: sign in as the grievance owner or provide your private tracking code.',
     });
     return;
   }
+  const ticket = baseTicket;
 
   const transition = transitionTicketStatus({
     ticket,
@@ -554,6 +814,214 @@ app.post('/api/tickets/:ref/citizen-action', trackLimiter, async (req, res) => {
   }
 });
 
+const WorkStatusSchema = z.object({
+  work_status: z.enum(['working_in_progress', 'delayed', 'completed']),
+  remarks: z.string().max(1000).optional(),
+});
+
+const CreateTaskSchema = z.object({
+  title: z.string().min(3).max(200),
+  department_id: z.string().min(1),
+  owner: z.string().max(120).optional(),
+  deadline_at: z.string().optional(),
+  depends_on_task_id: z.string().optional(),
+});
+
+const TransitionTaskSchema = z.object({
+  status: z.enum(['pending', 'in_progress', 'completed']),
+});
+
+const HandoffTaskSchema = z.object({
+  to_department_id: z.string().min(1),
+  reason: z.string().min(3).max(500),
+});
+
+const UploadEvidenceSchema = z.object({
+  phase: z.enum(['before', 'after']),
+  image_data_url: z.string().min(20).max(8_000_000),
+  tracking_code: z.string().min(4).max(64).optional(),
+  exif_timestamp: z.string().max(64).optional(),
+  exif_gps: z.object({ lat: z.number(), lng: z.number() }).optional(),
+});
+
+const ReviewEvidenceSchema = z.object({
+  decision: z.enum(['approved', 'rejected', 'needs_more_evidence']),
+  reason: z.string().max(500).optional(),
+});
+
+app.get('/api/tickets/:ref/evidence', (req, res) => {
+  const ticket = store.getTicket(req.params.ref);
+  if (!ticket) {
+    res.status(404).json({ error: `Ticket ${req.params.ref} not found.` });
+    return;
+  }
+  const officer = verifyOfficerSession(req.headers.authorization);
+  if (officer) {
+    res.json({ items: store.getEvidenceForTicket(req.params.ref) });
+    return;
+  }
+  const citizen = verifyCitizenSession(req.headers.cookie, req.headers.authorization);
+  const trackingCode = typeof req.query.tracking_code === 'string' ? req.query.tracking_code : undefined;
+  const ownsBySession = Boolean(citizen && ticket.citizen_id && ticket.citizen_id === citizen.citizenId);
+  const ownsByCode = Boolean(trackingCode && store.verifyCitizenOwnership(req.params.ref, trackingCode));
+  if (!ownsBySession && !ownsByCode) {
+    res.status(403).json({ error: 'Unauthorized to view evidence for this grievance.' });
+    return;
+  }
+  // Omit sensitive EXIF GPS and officer identity for citizen view
+  const safeItems = store.getEvidenceForTicket(req.params.ref).map(({ exif_gps: _g, reviewed_by: _r, ...rest }) => rest);
+  res.json({ items: safeItems });
+});
+
+app.post('/api/tickets/:ref/evidence', confirmLimiter, async (req, res) => {
+  const parsed = UploadEvidenceSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid evidence upload payload.' });
+    return;
+  }
+  const ticket = store.getTicket(req.params.ref);
+  if (!ticket) {
+    res.status(404).json({ error: `Ticket ${req.params.ref} not found.` });
+    return;
+  }
+  const officer = verifyOfficerSession(req.headers.authorization);
+  const citizen = verifyCitizenSession(req.headers.cookie, req.headers.authorization);
+  const ownsBySession = Boolean(citizen && ticket.citizen_id && ticket.citizen_id === citizen.citizenId);
+  const ownsByCode = Boolean(
+    parsed.data.tracking_code && store.verifyCitizenOwnership(req.params.ref, parsed.data.tracking_code),
+  );
+  if (!officer && !ownsBySession && !ownsByCode) {
+    res.status(403).json({ error: 'Unauthorized to upload evidence for this grievance.' });
+    return;
+  }
+
+  const result = await store.addTicketEvidence({
+    ticketRef: req.params.ref,
+    phase: parsed.data.phase,
+    imageDataUrl: parsed.data.image_data_url,
+    exifTimestamp: parsed.data.exif_timestamp ?? null,
+    exifGps: parsed.data.exif_gps ?? null,
+    actorName: officer?.email || citizen?.email || 'Citizen',
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ item: result.item, items: store.getEvidenceForTicket(req.params.ref) });
+});
+
+app.post('/api/evidence/:evidenceId/review', requireOfficerAuth, async (req, res) => {
+  const parsed = ReviewEvidenceSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid evidence review payload.' });
+    return;
+  }
+  const result = await store.reviewTicketEvidence({
+    evidenceId: req.params.evidenceId,
+    decision: parsed.data.decision,
+    reason: parsed.data.reason,
+    officerEmail: res.locals.officerEmail || 'officer',
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ item: result.item, items: store.getEvidenceForTicket(result.item.ticket_ref) });
+});
+
+app.get('/api/tickets/:ref/tasks', requireOfficerAuth, (req, res) => {
+  const ticket = store.getTicket(req.params.ref);
+  if (!ticket) {
+    res.status(404).json({ error: `Ticket ${req.params.ref} not found.` });
+    return;
+  }
+  res.json(store.getTasksForTicket(req.params.ref));
+});
+
+app.post('/api/tickets/:ref/tasks', requireOfficerAuth, async (req, res) => {
+  const parsed = CreateTaskSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid task creation payload.' });
+    return;
+  }
+  const result = await store.createTicketTask({
+    ticketRef: req.params.ref,
+    title: parsed.data.title,
+    departmentId: parsed.data.department_id,
+    owner: parsed.data.owner,
+    deadlineAt: parsed.data.deadline_at,
+    dependsOnTaskId: parsed.data.depends_on_task_id,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ task: result.task, ...store.getTasksForTicket(req.params.ref) });
+});
+
+app.post('/api/tasks/:taskId/transition', requireOfficerAuth, async (req, res) => {
+  const parsed = TransitionTaskSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid task transition payload.' });
+    return;
+  }
+  const result = await store.transitionTicketTask({
+    taskId: req.params.taskId,
+    nextStatus: parsed.data.status,
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ task: result.task, ...store.getTasksForTicket(result.task.ticket_ref) });
+});
+
+app.post('/api/tasks/:taskId/handoff', requireOfficerAuth, async (req, res) => {
+  const parsed = HandoffTaskSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid task handoff payload.' });
+    return;
+  }
+  const result = await store.handoffTicketTask({
+    taskId: req.params.taskId,
+    toDepartmentId: parsed.data.to_department_id,
+    reason: parsed.data.reason,
+    officerEmail: res.locals.officerEmail || 'officer',
+  });
+  if (!result.ok) {
+    res.status(result.status).json({
+      error: result.error,
+      loop_detected: result.loopDetected,
+      task: result.task,
+      handoff: result.handoff,
+    });
+    return;
+  }
+  res.json({ task: result.task, handoff: result.handoff });
+});
+
+app.post('/api/tickets/:ref/work-status', requireOfficerAuth, async (req, res) => {
+  const parsed = WorkStatusSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid work status payload.' });
+    return;
+  }
+  const result = await store.updateTicketWorkStatus({
+    refNumber: req.params.ref,
+    workStatus: parsed.data.work_status,
+    remarks: parsed.data.remarks,
+    officerEmail: res.locals.officerEmail || 'officer',
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({
+    ticket: store.sanitizeTicketForOfficer(result.ticket),
+    state: store.getAppState(),
+  });
+});
+
 app.post('/api/tickets/:ref/officer-action', requireOfficerAuth, async (req, res) => {
   const parsed = OfficerActionSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -564,6 +1032,16 @@ app.post('/api/tickets/:ref/officer-action', requireOfficerAuth, async (req, res
   if (!ticket) {
     res.status(404).json({ error: `Ticket ${req.params.ref} not found.` });
     return;
+  }
+
+  if (parsed.data.action === 'resolve') {
+    const resolveCheck = store.canResolveTicket(ticket.ref_number);
+    if (!resolveCheck.allowed) {
+      res.status(409).json({
+        error: `Cannot resolve ${ticket.ref_number}: ${resolveCheck.incompleteTasks.length} linked department task(s) are still incomplete (${resolveCheck.incompleteTasks.map((t) => t.task_id).join(', ')}).`,
+      });
+      return;
+    }
   }
 
   const transition = transitionTicketStatus({
@@ -607,6 +1085,47 @@ app.post('/api/traces/:traceId/sync-langfuse', requireOfficerAuth, async (req, r
   }
 });
 
+app.get('/api/analytics/hotspots', requireOfficerAuth, (req, res) => {
+  const windowDays = req.query.window_days ? Number(req.query.window_days) : 90;
+  const taluka = typeof req.query.taluka === 'string' ? req.query.taluka : undefined;
+  const categoryId = typeof req.query.category_id === 'string' ? req.query.category_id : undefined;
+  const hotspots = store.getRecurringHotspots({
+    windowDays: Number.isFinite(windowDays) ? windowDays : 90,
+    taluka,
+    categoryId,
+  });
+  res.json({ hotspots });
+});
+
+const HotspotReviewSchema = z.object({
+  decision: z.enum(['approved_inspection', 'dismissed']),
+  remarks: z.string().max(500).optional(),
+});
+
+app.post('/api/analytics/hotspots/:hotspotId/review', requireOfficerAuth, async (req, res) => {
+  const parsed = HotspotReviewSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid hotspot review payload.' });
+    return;
+  }
+  const review = await store.reviewHotspot({
+    hotspotId: req.params.hotspotId,
+    decision: parsed.data.decision,
+    remarks: parsed.data.remarks,
+    officerEmail: res.locals.officerEmail || 'officer',
+  });
+  res.json({ review });
+});
+
+app.post('/api/escalations/check', requireOfficerAuth, async (_req, res) => {
+  try {
+    const result = await store.processEscalationChecks();
+    res.json({ ...result, state: store.getAppState() });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Escalation check failed.' });
+  }
+});
+
 app.post('/api/reset-demo', requireOfficerAuth, async (_req, res) => {
   try {
     res.json(await store.resetDemoState());
@@ -641,7 +1160,17 @@ async function startServer() {
     console.log(`JanSetu server listening on http://localhost:${PORT}`);
   });
 
+  const silentCheckTimer = setInterval(() => {
+    void store.processSilentCitizenChecks().catch((err) => {
+      console.warn('[SilentCitizenCheck]', err instanceof Error ? err.message : err);
+    });
+    void store.processEscalationChecks().catch((err) => {
+      console.warn('[EscalationCheck]', err instanceof Error ? err.message : err);
+    });
+  }, 15 * 60_000);
+
   const shutdown = async () => {
+    clearInterval(silentCheckTimer);
     server.close();
     await store.close();
     process.exit(0);

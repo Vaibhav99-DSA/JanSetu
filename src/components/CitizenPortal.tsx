@@ -1,31 +1,48 @@
 import {
   AlertTriangle,
+  Bell,
   Check,
   CheckCircle2,
   Copy,
   KeyRound,
+  LogOut,
   Mic,
   Search,
   Send,
   ShieldAlert,
   Square,
+  User,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { UI_STRINGS } from '../core/i18n';
 import type {
+  CitizenNotification,
   CitizenTicketView,
   DemoScenario,
   DraftComplaint,
+  PolicyVersionRecord,
   PublicBootstrapPayload,
+  PublicCitizenProfile,
   SupportedLanguage,
 } from '../core/types';
 import {
+  ApiError,
   confirmGrievanceDraft,
+  fetchCitizenDrafts,
+  fetchCitizenNotifications,
+  fetchCurrentCitizen,
+  fetchMyCitizenTickets,
+  logoutCitizenAccount,
+  markAllCitizenNotificationsRead,
+  markCitizenNotificationRead,
+  saveCitizenDraftToServer,
   submitCitizenAction,
   submitIntakeDraft,
   trackCitizenTicket,
   transcribeVoiceNote,
 } from '../utils/api';
+import { CitizenAuthModal } from './CitizenAuthModal';
+import { computeBackoffDelayMs, deleteAttachmentBlob, loadAttachmentBlob, saveAttachmentBlob } from '../utils/offlineStorage';
 import { formatTimestamp, statusTextColor } from '../utils/format';
 
 interface CitizenPortalProps {
@@ -34,6 +51,7 @@ interface CitizenPortalProps {
   categories: PublicBootstrapPayload['categories'];
   talukas: string[];
   demoScenarios: DemoScenario[];
+  activePolicy?: PolicyVersionRecord;
   onTicketSubmitted?: () => void;
 }
 
@@ -81,6 +99,7 @@ export function CitizenPortal({
   categories,
   talukas,
   demoScenarios,
+  activePolicy,
   onTicketSubmitted,
 }: CitizenPortalProps) {
   const t = UI_STRINGS[lang];
@@ -97,6 +116,212 @@ export function CitizenPortal({
   const [copiedField, setCopiedField] = useState<'ref' | 'code' | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState('');
+  const [editingCategory, setEditingCategory] = useState(false);
+  const [categoryDraftId, setCategoryDraftId] = useState('');
+  const [citizenUser, setCitizenUser] = useState<PublicCitizenProfile | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [pendingSubmitAfterAuth, setPendingSubmitAfterAuth] = useState(false);
+  const [myTickets, setMyTickets] = useState<CitizenTicketView[]>([]);
+  const [myTicketsLoading, setMyTicketsLoading] = useState(false);
+  const [myTicketsError, setMyTicketsError] = useState('');
+  const [mySearch, setMySearch] = useState('');
+  const [myStatusFilter, setMyStatusFilter] = useState('all');
+  const [mySortOrder, setMySortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [notifications, setNotifications] = useState<CitizenNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const getDraftStorageKey = (cid?: string) =>
+    cid ? `jansetu_saved_drafts_${cid}` : 'jansetu_saved_drafts_anon';
+
+  const [savedDrafts, setSavedDrafts] = useState<DraftComplaint[]>(() => {
+    try {
+      const raw = localStorage.getItem(getDraftStorageKey());
+      return raw ? (JSON.parse(raw) as DraftComplaint[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [offlineOutbox, setOfflineOutbox] = useState<
+    Array<{
+      idempotency_key: string;
+      citizen_id?: string;
+      draft: DraftComplaint;
+      attachment_keys?: Record<string, string>;
+      status: 'pending' | 'syncing' | 'submitted' | 'failed';
+      retry_count?: number;
+      created_at?: string;
+      last_retry_at?: string;
+      error?: string;
+      ref_number?: string;
+    }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('jansetu_offline_outbox');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const outboxSyncingRef = useRef(false);
+  const outboxRetryTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(getDraftStorageKey(citizenUser?.citizen_id), JSON.stringify(savedDrafts));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [savedDrafts, citizenUser?.citizen_id]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('jansetu_offline_outbox', JSON.stringify(offlineOutbox));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [offlineOutbox]);
+
+  const syncOfflineOutbox = async () => {
+    if (!citizenUser || !navigator.onLine || outboxSyncingRef.current) return;
+    const pendingItems = offlineOutbox.filter(
+      (item) =>
+        (!item.citizen_id || item.citizen_id === citizenUser.citizen_id) &&
+        (item.status === 'pending' || item.status === 'failed'),
+    );
+    if (pendingItems.length === 0) return;
+
+    outboxSyncingRef.current = true;
+    try {
+      for (const item of pendingItems) {
+        const nowIso = new Date().toISOString();
+        setOfflineOutbox((prev) =>
+          prev.map((x) =>
+            x.idempotency_key === item.idempotency_key
+              ? { ...x, status: 'syncing', last_retry_at: nowIso, error: undefined }
+              : x,
+          ),
+        );
+        try {
+          const rehydratedExtra = { ...(item.draft.extra_fields ?? {}) };
+          if (item.attachment_keys) {
+            for (const [fieldKey, blobKey] of Object.entries(item.attachment_keys)) {
+              const blob = await loadAttachmentBlob(blobKey);
+              if (blob) rehydratedExtra[fieldKey] = blob;
+            }
+          }
+          const res = await confirmGrievanceDraft({
+            ...item.draft,
+            extra_fields: rehydratedExtra,
+            idempotency_key: item.idempotency_key,
+          });
+          if (item.attachment_keys) {
+            for (const blobKey of Object.values(item.attachment_keys)) {
+              await deleteAttachmentBlob(blobKey);
+            }
+          }
+          setOfflineOutbox((prev) =>
+            prev.map((x) =>
+              x.idempotency_key === item.idempotency_key
+                ? { ...x, status: 'submitted', ref_number: res.ticket.ref_number }
+                : x,
+            ),
+          );
+          void loadCitizenData();
+          onTicketSubmitted?.();
+        } catch (err) {
+          const nextRetry = (item.retry_count ?? 0) + 1;
+          const isPermanentClientError =
+            err instanceof ApiError && err.status >= 400 && err.status < 500;
+          setOfflineOutbox((prev) =>
+            prev.map((x) =>
+              x.idempotency_key === item.idempotency_key
+                ? {
+                    ...x,
+                    status: 'failed',
+                    retry_count: nextRetry,
+                    error: err instanceof Error ? err.message : 'Sync failed',
+                  }
+                : x,
+            ),
+          );
+          if (!isPermanentClientError && navigator.onLine && !outboxRetryTimerRef.current) {
+            const delayMs = computeBackoffDelayMs(nextRetry);
+            outboxRetryTimerRef.current = window.setTimeout(() => {
+              outboxRetryTimerRef.current = null;
+              void syncOfflineOutbox();
+            }, delayMs);
+          }
+        }
+      }
+    } finally {
+      outboxSyncingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncOfflineOutbox();
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  });
+
+  const loadCitizenData = async (cidOverride?: string) => {
+    const activeCid = cidOverride ?? citizenUser?.citizen_id;
+    setMyTicketsLoading(true);
+    setMyTicketsError('');
+    try {
+      const [tRes, nRes, dRes] = await Promise.all([
+        fetchMyCitizenTickets(),
+        fetchCitizenNotifications(),
+        fetchCitizenDrafts().catch(() => ({ drafts: [] })),
+      ]);
+      setMyTickets(tRes.tickets);
+      setNotifications(nRes.notifications);
+      setUnreadCount(nRes.unread_count);
+      const localRaw = activeCid ? localStorage.getItem(getDraftStorageKey(activeCid)) : null;
+      const localList: DraftComplaint[] = localRaw ? (JSON.parse(localRaw) as DraftComplaint[]) : [];
+      const map = new Map(localList.map((d) => [d.draft_id, d]));
+      for (const rec of dRes.drafts) {
+        if (!map.has(rec.draft_id)) map.set(rec.draft_id, rec.draft);
+      }
+      setSavedDrafts(Array.from(map.values()));
+    } catch (err) {
+      setMyTicketsError(err instanceof Error ? err.message : 'Unable to load your grievances.');
+    } finally {
+      setMyTicketsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchCurrentCitizen()
+      .then((res) => {
+        if (res.authenticated) {
+          setCitizenUser(res.citizen);
+          void loadCitizenData();
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!citizenUser) return;
+    const id = window.setInterval(() => {
+      void loadCitizenData();
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [citizenUser]);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Voice recording & live transcription state
@@ -186,8 +411,16 @@ export function CitizenPortal({
         citizenContact: opts.contact ?? citizenContact,
       });
 
-      setDraft({ ...res.draft, input_mode: opts.inputMode ?? 'text' });
-      setInputText('');
+      const preservedDescription =
+        (res.draft.description ?? '').trim() || opts.text || res.draft.raw_text || '';
+      setDraft({
+        ...res.draft,
+        description: preservedDescription,
+        raw_text: opts.text || res.draft.raw_text || preservedDescription,
+        input_mode: opts.inputMode ?? 'text',
+      });
+      setEditingDescription(false);
+      setDescriptionDraft(preservedDescription);
       setLastInputWasVoice(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to review complaint right now.');
@@ -373,23 +606,82 @@ export function CitizenPortal({
     setErrorMsg('');
   };
 
-  const handleConfirmSubmit = async () => {
+  const getActiveRequiredFields = (categoryId: string) =>
+    (activePolicy?.schema_config?.required_fields ?? []).filter(
+      (f) =>
+        f.required &&
+        (!f.applies_to_categories ||
+          f.applies_to_categories.length === 0 ||
+          f.applies_to_categories.includes(categoryId)),
+    );
+
+  const isImageField = (field: { key: string; label: string; question: string }) =>
+    /photo|image|picture|selfie|snapshot/i.test(`${field.key} ${field.label} ${field.question}`);
+
+  const executeSubmitDraft = async () => {
     if (!draft || confirming) return;
+    const idempotencyKey =
+      draft.idempotency_key || `IDEM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const preparedDraft: DraftComplaint = {
+      ...draft,
+      idempotency_key: idempotencyKey,
+      citizen_name: citizenUser?.full_name || citizenName.trim() || draft.citizen_name || 'Citizen Applicant',
+      citizen_contact: citizenUser?.mobile || citizenContact.trim() || draft.citizen_contact || '',
+    };
+
+    const queueOfflineItem = async () => {
+      const attachmentKeys: Record<string, string> = {};
+      const slimExtra: Record<string, string> = {};
+      for (const [k, v] of Object.entries(preparedDraft.extra_fields ?? {})) {
+        if (typeof v === 'string' && v.startsWith('data:image/')) {
+          const blobKey = `${idempotencyKey}:${k}`;
+          const saved = await saveAttachmentBlob(blobKey, v);
+          if (saved) {
+            attachmentKeys[k] = blobKey;
+          } else {
+            slimExtra[k] = v; // Fallback to localStorage if IndexedDB unavailable
+          }
+        } else {
+          slimExtra[k] = v;
+        }
+      }
+      const slimDraft = { ...preparedDraft, extra_fields: slimExtra };
+      setOfflineOutbox((prev) =>
+        prev.some((x) => x.idempotency_key === idempotencyKey)
+          ? prev
+          : [
+              {
+                idempotency_key: idempotencyKey,
+                citizen_id: citizenUser?.citizen_id,
+                draft: slimDraft,
+                attachment_keys: attachmentKeys,
+                status: 'pending',
+                retry_count: 0,
+                created_at: new Date().toISOString(),
+              },
+              ...prev,
+            ],
+      );
+    };
+
+    if (!navigator.onLine) {
+      await queueOfflineItem();
+      setDraft(null);
+      setErrorMsg('You are offline. Your grievance has been queued and will auto-submit when connectivity returns.');
+      return;
+    }
+
     setConfirming(true);
     setErrorMsg('');
     try {
-      const res = await confirmGrievanceDraft({
-        ...draft,
-        citizen_name: citizenName.trim() || draft.citizen_name || 'Citizen Applicant',
-        citizen_contact: citizenContact.trim() || draft.citizen_contact || '',
-      });
+      const res = await confirmGrievanceDraft(preparedDraft);
       setSubmittedReceipt({
         ticket: res.ticket,
         trackingCode: res.tracking_code,
         ackMessage: res.ack_message ?? '',
       });
+      setSavedDrafts((prev) => prev.filter((d) => d.draft_id !== draft.draft_id));
       setDraft(null);
-      // Pre-fill private tracking card so the citizen can immediately verify or reopen their own complaint
       setTrackRefInput(res.ticket.ref_number);
       setTrackCodeInput(res.tracking_code);
       setTrackedTicket(res.ticket);
@@ -397,12 +689,42 @@ export function CitizenPortal({
       setTrackError('');
       setTrackFeedback('');
       setDisputeOpen(false);
+      void loadCitizenData();
       onTicketSubmitted?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to submit complaint.');
+      if (!navigator.onLine || (err instanceof TypeError && /fetch/i.test(err.message))) {
+        setOfflineOutbox((prev) =>
+          prev.some((x) => x.idempotency_key === idempotencyKey)
+            ? prev
+            : [{ idempotency_key: idempotencyKey, draft: preparedDraft, status: 'pending' }, ...prev],
+        );
+        setDraft(null);
+        setErrorMsg('Connection lost. Your grievance was saved to the offline retry queue.');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to submit complaint.');
+      }
     } finally {
       setConfirming(false);
     }
+  };
+
+  const handleConfirmSubmit = async () => {
+    if (!draft || confirming) return;
+    const missingRequired = getActiveRequiredFields(draft.category_id).filter(
+      (f) => !(draft.extra_fields?.[f.key] ?? '').trim(),
+    );
+    if (missingRequired.length > 0) {
+      setErrorMsg(
+        `Please provide required field "${missingRequired[0].label}": ${missingRequired[0].question}`,
+      );
+      return;
+    }
+    if (!citizenUser) {
+      setPendingSubmitAfterAuth(true);
+      setAuthModalOpen(true);
+      return;
+    }
+    await executeSubmitDraft();
   };
 
   const handleTrackLookup = async (e: React.FormEvent) => {
@@ -429,14 +751,18 @@ export function CitizenPortal({
   };
 
   const handleCitizenConfirm = async () => {
-    if (!trackedTicket || !trackedCodeVerified || trackActionBusy) return;
+    if (!trackedTicket || trackActionBusy) return;
+    if (!trackedCodeVerified && !citizenUser) {
+      setTrackError('Please sign in or verify your private tracking code first.');
+      return;
+    }
     setTrackActionBusy(true);
     setTrackFeedback('');
     setTrackError('');
     try {
       const res = await submitCitizenAction({
         refNumber: trackedTicket.ref_number,
-        trackingCode: trackedCodeVerified,
+        trackingCode: trackedCodeVerified || undefined,
         action: 'confirm',
       });
       setTrackedTicket(res.ticket);
@@ -451,7 +777,11 @@ export function CitizenPortal({
 
   const handleCitizenDispute = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!trackedTicket || !trackedCodeVerified || trackActionBusy) return;
+    if (!trackedTicket || trackActionBusy) return;
+    if (!trackedCodeVerified && !citizenUser) {
+      setTrackError('Please sign in or verify your private tracking code first.');
+      return;
+    }
     if (disputeReason.trim().length < 5) {
       setTrackError(t.disputePrompt);
       return;
@@ -462,7 +792,7 @@ export function CitizenPortal({
     try {
       const res = await submitCitizenAction({
         refNumber: trackedTicket.ref_number,
-        trackingCode: trackedCodeVerified,
+        trackingCode: trackedCodeVerified || undefined,
         action: 'dispute',
         reason: disputeReason.trim(),
       });
@@ -495,6 +825,324 @@ export function CitizenPortal({
 
   return (
     <div className="space-y-5">
+      {authModalOpen && (
+        <CitizenAuthModal
+          talukas={talukas}
+          hasPendingDraft={Boolean(draft)}
+          onClose={() => {
+            setAuthModalOpen(false);
+            setPendingSubmitAfterAuth(false);
+          }}
+          onAuthenticated={(citizen) => {
+            setCitizenUser(citizen);
+            setAuthModalOpen(false);
+            void loadCitizenData(citizen.citizen_id);
+            if (pendingSubmitAfterAuth && draft) {
+              setPendingSubmitAfterAuth(false);
+              void executeSubmitDraft();
+            }
+          }}
+        />
+      )}
+
+      {/* Citizen Auth & Notification Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+        {citizenUser ? (
+          <div className="flex items-center gap-2 text-xs text-slate-700">
+            <User className="h-4 w-4 text-blue-900" />
+            <span className="font-semibold text-slate-900">{citizenUser.full_name}</span>
+            <span className="text-slate-400">•</span>
+            <span>{myTickets.length} grievance(s)</span>
+          </div>
+        ) : (
+          <div className="text-xs text-slate-600">
+            Sign in or register to submit grievances and receive real-time status notifications.
+          </div>
+        )}
+
+        <div className="flex items-center gap-2 relative">
+          {citizenUser ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setNotifOpen(!notifOpen)}
+                aria-label="Notifications"
+                className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>Notifications</span>
+                {unreadCount > 0 && (
+                  <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void logoutCitizenAccount();
+                  setCitizenUser(null);
+                  setMyTickets([]);
+                  setSavedDrafts([]);
+                  setNotifications([]);
+                  setUnreadCount(0);
+                  setNotifOpen(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Logout</span>
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 top-10 z-40 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-lg space-y-2">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-semibold text-slate-900">Notifications ({unreadCount} unread)</span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void markAllCitizenNotificationsRead().then(() => loadCitizenData());
+                        }}
+                        className="text-[11px] font-medium text-blue-900 hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-1.5">
+                    {notifications.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-3 text-center">No notifications yet.</p>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.notification_id}
+                          type="button"
+                          onClick={() => {
+                            if (!n.read) {
+                              void markCitizenNotificationRead(n.notification_id).then(() => loadCitizenData());
+                            }
+                            setTrackRefInput(n.ticket_ref);
+                            setNotifOpen(false);
+                          }}
+                          className={`w-full text-left rounded-lg border p-2 text-xs transition-colors ${
+                            n.read ? 'border-slate-100 bg-white' : 'border-blue-200 bg-blue-50/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900">{n.title}</span>
+                            {!n.read && <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0" />}
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5">{n.explanation}</p>
+                          <div className="text-[10px] text-slate-400 mt-1">{formatTimestamp(n.created_at)}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="rounded-lg bg-blue-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800"
+            >
+              Sign In / Register
+            </button>
+          )}
+        </div>
+      </div>
+
+      {(!isOnline || savedDrafts.length > 0 || offlineOutbox.length > 0) && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs space-y-2">
+          {!isOnline && (
+            <div className="font-medium text-amber-800">
+              Offline mode: drafts and submissions will be saved locally and synced automatically when online.
+            </div>
+          )}
+          {savedDrafts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-slate-700">Saved Drafts:</span>
+              {savedDrafts.map((sd) => (
+                <button
+                  key={sd.draft_id}
+                  type="button"
+                  onClick={() => setDraft(sd)}
+                  className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-900 hover:bg-blue-50"
+                >
+                  Resume: {sd.category_name || 'Draft'} ({sd.taluka || 'Unconfirmed'})
+                </button>
+              ))}
+            </div>
+          )}
+          {offlineOutbox.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">Offline Submission Queue:</span>
+                {isOnline && (
+                  <button
+                    type="button"
+                    onClick={() => void syncOfflineOutbox()}
+                    className="text-[11px] font-medium text-blue-900 hover:underline"
+                  >
+                    Retry Now
+                  </button>
+                )}
+              </div>
+              {offlineOutbox.map((item) => (
+                <div key={item.idempotency_key} className="flex items-center justify-between rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px]">
+                  <span className="truncate max-w-xs">{item.draft.description}</span>
+                  <span className="font-mono font-semibold uppercase text-slate-700">
+                    {item.status} {item.ref_number ? `(${item.ref_number})` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* My Grievances — Citizen Complaint Dashboard */}
+      {citizenUser && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">My Grievances ({myTickets.length})</h2>
+              <p className="text-xs text-slate-500">Click any grievance to view full status, escalation, and history.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadCitizenData()}
+              disabled={myTicketsLoading}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              {myTicketsLoading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={mySearch}
+              onChange={(e) => setMySearch(e.target.value)}
+              placeholder="Search Track ID…"
+              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
+            />
+            <select
+              value={myStatusFilter}
+              onChange={(e) => setMyStatusFilter(e.target.value)}
+              aria-label="Filter grievances by status"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="all">All Statuses</option>
+              <option value="open">Open</option>
+              <option value="in_progress">In Progress</option>
+              <option value="human_review_hold">Human Review Hold</option>
+              <option value="escalated">Escalated</option>
+              <option value="disputed">Disputed</option>
+              <option value="auto_resolved">Auto-Resolved</option>
+              <option value="resolved">Resolved</option>
+            </select>
+            <select
+              value={mySortOrder}
+              onChange={(e) => setMySortOrder(e.target.value as 'newest' | 'oldest')}
+              aria-label="Sort grievances"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+            </select>
+            {(mySearch || myStatusFilter !== 'all' || mySortOrder !== 'newest') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMySearch('');
+                  setMyStatusFilter('all');
+                  setMySortOrder('newest');
+                }}
+                className="text-xs font-medium text-blue-900 hover:underline"
+              >
+                Clear Filters
+              </button>
+            )}
+          </div>
+
+          {myTicketsError && (
+            <div className="flex items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <span>{myTicketsError}</span>
+              <button type="button" onClick={() => void loadCitizenData()} className="font-semibold underline">
+                Retry
+              </button>
+            </div>
+          )}
+
+          {myTicketsLoading && myTickets.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-500">Loading your grievances…</div>
+          ) : myTickets.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
+              You have not submitted any grievances yet. Use the form above to submit a new grievance.
+            </div>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {myTickets
+                .filter((t) => {
+                  if (myStatusFilter !== 'all' && t.status !== myStatusFilter) return false;
+                  if (mySearch.trim() && !t.ref_number.toLowerCase().includes(mySearch.trim().toLowerCase())) {
+                    return false;
+                  }
+                  return true;
+                })
+                .sort((a, b) => {
+                  const diff = Date.parse(b.created_at) - Date.parse(a.created_at);
+                  return mySortOrder === 'newest' ? diff : -diff;
+                })
+                .map((ticket) => (
+                  <button
+                    key={ticket.ref_number}
+                    type="button"
+                    onClick={() => {
+                      setTrackedTicket(ticket);
+                      setTrackRefInput(ticket.ref_number);
+                    }}
+                    className={`text-left rounded-xl border p-3 transition-colors space-y-1.5 ${
+                      trackedTicket?.ref_number === ticket.ref_number
+                        ? 'border-blue-600 bg-blue-50/40'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-blue-900">{ticket.ref_number}</span>
+                      <span className={`text-[11px] font-semibold uppercase ${statusTextColor(ticket.status)}`}>
+                        {ticket.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="text-xs font-medium text-slate-900 truncate">
+                      {ticket.category_name} — {ticket.subcategory}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">{ticket.department_name}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+                      <span>Submitted: {formatTimestamp(ticket.created_at)}</span>
+                      <div className="flex items-center gap-1">
+                        {ticket.work_status && ticket.work_status !== 'not_started' && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono font-semibold text-blue-800 uppercase">
+                            {ticket.work_status.replace(/_/g, ' ')}
+                          </span>
+                        )}
+                        {ticket.escalation_level && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-semibold text-slate-700">
+                            Tier {ticket.escalation_level}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Compact Header — keeps the complaint box above the fold on mobile */}
       <section className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1 min-w-0">
@@ -722,48 +1370,77 @@ export function CitizenPortal({
 
               <div className="space-y-3">
                 <div>
-                  <label htmlFor="draft-category" className="block text-xs font-medium text-slate-600 mb-1">
-                    {t.categoryLabel}
-                  </label>
-                  <select
-                    id="draft-category"
-                    value={draft.category_id}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val) {
-                        setDraft({
-                          ...draft,
-                          category_id: '',
-                          category_name: '',
-                          subcategory: '',
-                          category_unknown: true,
-                        });
-                        return;
-                      }
-                      const cat = categories.find((c) => c.category_id === val);
-                      if (cat) {
-                        setDraft({
-                          ...draft,
-                          category_id: cat.category_id,
-                          category_name: cat.category_name,
-                          subcategory: cat.subcategory,
-                          category_unknown: false,
-                        });
-                      }
-                    }}
-                    className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-700 focus:outline-none ${
-                      !draft.category_id || draft.category_unknown
-                        ? 'border-amber-400'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <option value="">{t.selectCategoryPlaceholder}</option>
-                    {categories.map((cat) => (
-                      <option key={cat.category_id} value={cat.category_id}>
-                        {cat.category_name} — {cat.subcategory}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="block text-xs font-medium text-slate-600">{t.categoryLabel}</span>
+                    {!editingCategory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCategoryDraftId(draft.category_id);
+                          setEditingCategory(true);
+                        }}
+                        className="text-[11px] font-medium text-blue-900 hover:underline"
+                      >
+                        Edit Category
+                      </button>
+                    )}
+                  </div>
+                  {editingCategory ? (
+                    <div className="space-y-2">
+                      <select
+                        id="draft-category"
+                        value={categoryDraftId}
+                        onChange={(e) => setCategoryDraftId(e.target.value)}
+                        className="w-full rounded-lg border border-blue-400 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                      >
+                        <option value="">{t.selectCategoryPlaceholder}</option>
+                        {categories.map((cat) => (
+                          <option key={cat.category_id} value={cat.category_id}>
+                            {cat.category_name} — {cat.subcategory}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cat = categories.find((c) => c.category_id === categoryDraftId);
+                            if (!cat) return;
+                            setDraft({
+                              ...draft,
+                              category_id: cat.category_id,
+                              category_name: cat.category_name,
+                              subcategory: cat.subcategory,
+                              category_unknown: false,
+                            });
+                            setEditingCategory(false);
+                          }}
+                          className="rounded-md bg-blue-900 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-800"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCategory(false)}
+                          className="rounded-md border border-slate-200 bg-white px-3 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900">
+                      <div className="font-medium">
+                        {draft.category_name} — {draft.subcategory}
+                      </div>
+                      {draft.ai_recommended_category_id &&
+                        draft.ai_recommended_category_id !== draft.category_id && (
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            AI recommended: {draft.ai_recommended_category_name} — {draft.ai_recommended_subcategory}
+                          </div>
+                        )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -829,17 +1506,101 @@ export function CitizenPortal({
                 </div>
 
                 <div>
-                  <label htmlFor="draft-description" className="block text-xs font-medium text-slate-600 mb-1">
-                    {t.descriptionLabel}
-                  </label>
-                  <textarea
-                    id="draft-description"
-                    rows={3}
-                    value={draft.description}
-                    onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                    className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="draft-description" className="block text-xs font-medium text-slate-600">
+                      {t.descriptionLabel}
+                    </label>
+                    {!editingDescription && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDescriptionDraft(draft.description || draft.raw_text || '');
+                            setEditingDescription(true);
+                          }}
+                          className="text-[11px] font-medium text-blue-900 hover:underline"
+                        >
+                          Edit Description
+                        </button>
+                        <button
+                          type="button"
+                          disabled={analyzing || !(draft.description || draft.raw_text).trim()}
+                          onClick={() =>
+                            void runIntakeAnalysis({
+                              text: (draft.description || draft.raw_text).trim(),
+                              inputMode: draft.input_mode,
+                            })
+                          }
+                          className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline disabled:opacity-50"
+                        >
+                          {analyzing ? 'Reviewing...' : 'Re-run Review Details'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {editingDescription ? (
+                    <div className="space-y-2">
+                      <textarea
+                        id="draft-description"
+                        rows={4}
+                        value={descriptionDraft}
+                        onChange={(e) => setDescriptionDraft(e.target.value)}
+                        className="w-full resize-y rounded-lg border border-blue-400 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = descriptionDraft.trim();
+                            if (!updated) return;
+                            setDraft({ ...draft, description: updated, raw_text: updated });
+                            setInputText(updated);
+                            setEditingDescription(false);
+                          }}
+                          className="rounded-md bg-blue-900 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-800"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDescriptionDraft(draft.description);
+                            setEditingDescription(false);
+                          }}
+                          className="rounded-md border border-slate-200 bg-white px-3 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p
+                      id="draft-description"
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 whitespace-pre-wrap"
+                    >
+                      {draft.description}
+                    </p>
+                  )}
                 </div>
+
+                {draft.analysis_provider && (
+                  <div
+                    className={`rounded-lg border px-3 py-1.5 text-[11px] flex items-center justify-between ${
+                      draft.analysis_provider === 'gemini'
+                        ? 'border-blue-200 bg-blue-50 text-blue-900'
+                        : 'border-amber-200 bg-amber-50 text-amber-900'
+                    }`}
+                  >
+                    <span className="font-semibold">
+                      {draft.analysis_provider === 'gemini'
+                        ? 'Analysis Provider: Gemini AI'
+                        : 'Analysis Provider: Fallback Rule Engine'}
+                    </span>
+                    {draft.fallback_reason && (
+                      <span className="font-mono text-[10px]">({draft.fallback_reason})</span>
+                    )}
+                  </div>
+                )}
 
                 {draft.missing_details.length > 0 && (
                   <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
@@ -848,6 +1609,80 @@ export function CitizenPortal({
                   </div>
                 )}
               </div>
+
+              {getActiveRequiredFields(draft.category_id).length > 0 && (
+                <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-900">
+                    Additional Required Policy Information
+                  </div>
+                  {getActiveRequiredFields(draft.category_id).map((field) => {
+                    const value = draft.extra_fields?.[field.key] ?? '';
+                    const isImage = isImageField(field);
+                    return (
+                      <div key={field.key} className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-800">
+                          {field.label} <span className="text-rose-600">*</span>
+                        </label>
+                        <p className="text-[11px] text-slate-600">{field.question}</p>
+                        {isImage ? (
+                          <div className="space-y-2">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              aria-label={field.label}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                                  if (!dataUrl) return;
+                                  setDraft((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          extra_fields: {
+                                            ...(prev.extra_fields ?? {}),
+                                            [field.key]: dataUrl,
+                                          },
+                                        }
+                                      : prev,
+                                  );
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                              className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-blue-900 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-blue-800"
+                            />
+                            {value.startsWith('data:image/') && (
+                              <img
+                                src={value}
+                                alt={field.label}
+                                className="h-24 w-auto rounded-md border border-slate-200 object-cover"
+                              />
+                            )}
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            value={value}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                extra_fields: {
+                                  ...(draft.extra_fields ?? {}),
+                                  [field.key]: e.target.value,
+                                },
+                              })
+                            }
+                            placeholder={field.question}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="flex items-center gap-2.5 pt-1">
                 <button
@@ -858,6 +1693,20 @@ export function CitizenPortal({
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   <span>{confirming ? t.submittingBtn : t.confirmSubmitBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavedDrafts((prev) => [draft, ...prev.filter((d) => d.draft_id !== draft.draft_id)]);
+                    if (citizenUser && navigator.onLine) {
+                      void saveCitizenDraftToServer(draft).catch(() => undefined);
+                    }
+                    setDraft(null);
+                  }}
+                  disabled={confirming}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100 transition-colors whitespace-nowrap"
+                >
+                  Save Draft
                 </button>
                 <button
                   type="button"
@@ -1057,6 +1906,77 @@ export function CitizenPortal({
                   <span className="tabular-nums">{formatTimestamp(trackedTicket.updated_at)}</span>
                 </div>
               </div>
+
+              {(trackedTicket.escalation_level ||
+                trackedTicket.requires_human_intervention ||
+                (trackedTicket.escalation_history && trackedTicket.escalation_history.length > 0)) && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">
+                      Administrative Level:{' '}
+                      {trackedTicket.escalation_level === 3
+                        ? 'Tier 3 – Senior Officer'
+                        : trackedTicket.escalation_level === 2
+                          ? 'Tier 2 – Supervisor'
+                          : 'Tier 1 – Duty Officer'}
+                    </span>
+                    {trackedTicket.escalation_deadline_at && (
+                      <span className="text-slate-600 tabular-nums">
+                        Deadline: {formatTimestamp(trackedTicket.escalation_deadline_at)}
+                      </span>
+                    )}
+                  </div>
+                  {trackedTicket.requires_human_intervention && (
+                    <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-rose-900 font-medium">
+                      This grievance has been flagged for urgent human intervention after missing the final deadline.
+                    </div>
+                  )}
+                  {trackedTicket.escalation_history && trackedTicket.escalation_history.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-600">Escalation History</div>
+                      {trackedTicket.escalation_history.map((ev) => (
+                        <div key={ev.event_id} className="text-[11px] text-slate-700">
+                          <span className="font-mono font-semibold">
+                            Tier {ev.from_tier} → Tier {ev.to_tier}
+                          </span>{' '}
+                          · {ev.reason} ({formatTimestamp(ev.created_at)})
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {trackedTicket.work_status && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-blue-950">
+                      Work Status: {trackedTicket.work_status.replace(/_/g, ' ').toUpperCase()}
+                    </span>
+                    {trackedTicket.work_status_updated_at && (
+                      <span className="text-slate-600 tabular-nums">
+                        Updated: {formatTimestamp(trackedTicket.work_status_updated_at)}
+                      </span>
+                    )}
+                  </div>
+                  {trackedTicket.work_status_remarks && (
+                    <p className="text-slate-700">Officer Remarks: {trackedTicket.work_status_remarks}</p>
+                  )}
+                  {trackedTicket.work_status_history && trackedTicket.work_status_history.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-blue-200/70">
+                      <div className="text-[11px] font-semibold text-slate-600">Work Status History</div>
+                      {trackedTicket.work_status_history.map((w) => (
+                        <div key={w.entry_id} className="text-[11px] text-slate-700">
+                          <span className="font-mono font-semibold uppercase">
+                            {w.new_work_status.replace(/_/g, ' ')}
+                          </span>{' '}
+                          · {w.remarks} ({formatTimestamp(w.timestamp)})
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="text-xs text-slate-600 tabular-nums">
                 {t.expectedTimelineLabel}: <strong>{trackedTicket.sla_days} {t.daysWord}</strong>
               </div>

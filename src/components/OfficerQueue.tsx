@@ -1,7 +1,19 @@
 import { ArrowUpRight, Lock, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { AuditLogEntry, IncidentGroup, OverviewMetrics, Ticket } from '../core/types';
-import { submitOfficerAction } from '../utils/api';
+import { useEffect, useRef, useState } from 'react';
+import type { AuditLogEntry, EvidenceItem, GrievanceTask, IncidentGroup, OverviewMetrics, TaskHandoff, Ticket } from '../core/types';
+import {
+  ApiError,
+  createTicketTask,
+  fetchOfficerTicketByRef,
+  fetchTicketEvidence,
+  fetchTicketTasks,
+  handoffTicketTask,
+  reviewTicketEvidence,
+  submitOfficerAction,
+  transitionTicketTask,
+  updateOfficerWorkStatus,
+  uploadTicketEvidence,
+} from '../utils/api';
 import {
   formatRelativeAge,
   formatStatusLabel,
@@ -41,6 +53,83 @@ export function OfficerQueue({
   const [actionNote, setActionNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [workStatusInput, setWorkStatusInput] = useState<'working_in_progress' | 'delayed' | 'completed'>('working_in_progress');
+  const [workRemarks, setWorkRemarks] = useState('');
+  const [workBusy, setWorkBusy] = useState(false);
+  const [workFeedback, setWorkFeedback] = useState('');
+  const [linkedTasks, setLinkedTasks] = useState<GrievanceTask[]>([]);
+  const [taskHandoffs, setTaskHandoffs] = useState<TaskHandoff[]>([]);
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [taskBusy, setTaskBusy] = useState(false);
+  const [taskError, setTaskError] = useState('');
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskDept, setNewTaskDept] = useState('DEPT-01');
+  const [newTaskPrereq, setNewTaskPrereq] = useState('');
+  const [handoffTarget, setHandoffTarget] = useState<Record<string, string>>({});
+  const [handoffReason, setHandoffReason] = useState<Record<string, string>>({});
+  const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>([]);
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [evidenceError, setEvidenceError] = useState('');
+
+  const handleUpdateWorkStatus = async () => {
+    if (!selectedTicket || workBusy) return;
+    setWorkBusy(true);
+    setWorkFeedback('');
+    try {
+      await updateOfficerWorkStatus(selectedTicket.ref_number, {
+        work_status: workStatusInput,
+        remarks: workRemarks,
+      });
+      setWorkRemarks('');
+      setWorkFeedback(`Work status updated to ${workStatusInput.replace(/_/g, ' ')}.`);
+      await onRefreshState();
+    } catch (err) {
+      setWorkFeedback(err instanceof Error ? err.message : 'Unable to update work status.');
+    } finally {
+      setWorkBusy(false);
+    }
+  };
+  const [trackIdInput, setTrackIdInput] = useState('');
+  const [activeTrackIdFilter, setActiveTrackIdFilter] = useState<string | null>(null);
+  const [trackSearching, setTrackSearching] = useState(false);
+  const [trackError, setTrackError] = useState('');
+  const trackSeqRef = useRef(0);
+
+  const handleTrackIdSearch = async () => {
+    if (trackSearching) return;
+    const query = trackIdInput.trim();
+    if (!query) {
+      setTrackError('Enter a grievance Track ID (e.g. GRV-2026-1001).');
+      return;
+    }
+    const seq = ++trackSeqRef.current;
+    setTrackSearching(true);
+    setTrackError('');
+    try {
+      const res = await fetchOfficerTicketByRef(query);
+      if (seq !== trackSeqRef.current) return; // Ignore stale response
+      if (!tickets.some((t) => t.ref_number === res.ticket.ref_number)) {
+        await onRefreshState();
+      }
+      if (seq !== trackSeqRef.current) return;
+      setFilter('all');
+      setSearch('');
+      setActiveTrackIdFilter(res.ticket.ref_number);
+      setSelectedRef(res.ticket.ref_number);
+    } catch (err) {
+      if (seq !== trackSeqRef.current) return;
+      setActiveTrackIdFilter(query);
+      if (err instanceof ApiError && err.status === 401) {
+        setTrackError('Session expired or unauthorized. Please sign in again.');
+      } else if (err instanceof ApiError && err.status === 404) {
+        setTrackError(`No grievance found with Track ID "${query}".`);
+      } else {
+        setTrackError(err instanceof Error ? err.message : 'Network error while searching.');
+      }
+    } finally {
+      if (seq === trackSeqRef.current) setTrackSearching(false);
+    }
+  };
 
   useEffect(() => {
     if (initialSelectedRef) {
@@ -49,6 +138,9 @@ export function OfficerQueue({
   }, [initialSelectedRef]);
 
   const filteredTickets = tickets.filter((t) => {
+    if (activeTrackIdFilter !== null) {
+      return t.ref_number.toLowerCase() === activeTrackIdFilter.toLowerCase();
+    }
     if (filter === 'human_review') {
       if (t.status !== 'human_review_hold' && t.status !== 'disputed' && t.status !== 'escalated') {
         return false;
@@ -76,6 +168,36 @@ export function OfficerQueue({
 
   const selectedTicket =
     tickets.find((t) => t.ref_number === selectedRef) ?? filteredTickets[0] ?? null;
+
+  useEffect(() => {
+    if (!selectedTicket) {
+      setLinkedTasks([]);
+      setTaskHandoffs([]);
+      return;
+    }
+    let cancelled = false;
+    setTasksLoading(true);
+    setTaskError('');
+    void fetchTicketTasks(selectedTicket.ref_number)
+      .then((res) => {
+        if (!cancelled) {
+          setLinkedTasks(res.tasks);
+          setTaskHandoffs(res.handoffs);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setTasksLoading(false);
+      });
+    void fetchTicketEvidence(selectedTicket.ref_number)
+      .then((res) => {
+        if (!cancelled) setEvidenceItems(res.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTicket?.ref_number]);
 
   const ticketAudits = selectedTicket
     ? auditLogs.filter((a) => a.ticket_ref === selectedTicket.ref_number)
@@ -193,6 +315,52 @@ export function OfficerQueue({
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <label htmlFor="queue-search" className="sr-only">Search officer queue</label>
+          <div className="flex items-center gap-2 mb-2">
+            <input
+              type="text"
+              value={trackIdInput}
+              onChange={(e) => {
+                setTrackIdInput(e.target.value);
+                if (trackError) setTrackError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleTrackIdSearch();
+                }
+              }}
+              placeholder="Direct Track ID (e.g. GRV-2026-1001)"
+              aria-label="Direct Track ID search"
+              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void handleTrackIdSearch()}
+              disabled={trackSearching}
+              className="rounded-lg bg-blue-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+            >
+              {trackSearching ? 'Searching…' : 'Search ID'}
+            </button>
+            {(activeTrackIdFilter !== null || trackIdInput.trim().length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTrackIdInput('');
+                  setActiveTrackIdFilter(null);
+                  setTrackError('');
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                Clear Search
+              </button>
+            )}
+          </div>
+          {trackError && (
+            <div className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800">
+              {trackError}
+            </div>
+          )}
+
           <input
             id="queue-search"
             type="text"
@@ -362,6 +530,473 @@ export function OfficerQueue({
 
               {/* Predictive SLA & Duplicate Link */}
               <div className="border-t border-slate-100 pt-4 space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs mb-2">
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-semibold text-slate-700">
+                    Tier {selectedTicket.escalation_level ?? 1}:{' '}
+                    {selectedTicket.escalation_level === 3
+                      ? 'Senior Officer'
+                      : selectedTicket.escalation_level === 2
+                        ? 'Supervisor'
+                        : 'Duty Officer'}
+                  </span>
+                  <span className="text-slate-600">Owner: {selectedTicket.assigned_officer}</span>
+                  {selectedTicket.escalation_deadline_at && (
+                    <span className="text-slate-500">
+                      • Tier Deadline: {formatTimestamp(selectedTicket.escalation_deadline_at)}
+                    </span>
+                  )}
+                </div>
+
+                {/* Field Evidence & Verification (Extension 04) */}
+                <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-800">
+                      Field Evidence & Verification ({evidenceItems.length})
+                    </span>
+                    <label className="cursor-pointer rounded bg-blue-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-800">
+                      {evidenceBusy ? 'Uploading…' : 'Upload After/Repair Photo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={evidenceBusy}
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                            if (!dataUrl) return;
+                            setEvidenceBusy(true);
+                            setEvidenceError('');
+                            void uploadTicketEvidence(selectedTicket.ref_number, {
+                              phase: 'after',
+                              image_data_url: dataUrl,
+                            })
+                              .then((res) => setEvidenceItems(res.items))
+                              .catch((err) =>
+                                setEvidenceError(err instanceof Error ? err.message : 'Upload failed.'),
+                              )
+                              .finally(() => setEvidenceBusy(false));
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {evidenceError && (
+                    <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+                      {evidenceError}
+                    </div>
+                  )}
+                  {evidenceItems.length === 0 ? (
+                    <div className="text-[11px] text-slate-500">No field evidence uploaded yet.</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {evidenceItems.map((ev) => (
+                        <div key={ev.evidence_id} className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] font-semibold uppercase text-slate-800">
+                              {ev.phase} · {ev.assessment} · EXIF: {ev.exif_status ?? 'missing'}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {ev.human_decision ? `Reviewed: ${ev.human_decision}` : 'Pending Human Review'}
+                            </span>
+                          </div>
+                          {ev.similarity_warning && (
+                            <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-900">
+                              {ev.similarity_warning}
+                            </div>
+                          )}
+                          <img
+                            src={ev.image_data_url}
+                            alt={`${ev.phase} evidence`}
+                            className="h-24 w-auto rounded border border-slate-200 object-cover"
+                          />
+                          <p className="text-[11px] text-slate-600">{ev.assessment_reason}</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(['approved', 'rejected', 'needs_more_evidence'] as const).map((dec) => (
+                              <button
+                                key={dec}
+                                type="button"
+                                disabled={evidenceBusy}
+                                onClick={() => {
+                                  setEvidenceBusy(true);
+                                  void reviewTicketEvidence(ev.evidence_id, { decision: dec })
+                                    .then((res) => setEvidenceItems(res.items))
+                                    .catch((err) =>
+                                      setEvidenceError(err instanceof Error ? err.message : 'Review failed.'),
+                                    )
+                                    .finally(() => setEvidenceBusy(false));
+                                }}
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium hover:bg-slate-100"
+                              >
+                                {dec.replace(/_/g, ' ')}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {selectedTicket.requires_human_intervention && (
+                  <div className="mb-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900">
+                    HUMAN INTERVENTION REQUIRED: Senior Officer missed the final escalation deadline.
+                  </div>
+                )}
+
+                <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-800">Update Work Status</span>
+                    <span className="font-mono text-[11px] uppercase text-blue-900">
+                      Current: {(selectedTicket.work_status ?? 'not_started').replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={workStatusInput}
+                      onChange={(e) =>
+                        setWorkStatusInput(
+                          e.target.value as 'working_in_progress' | 'delayed' | 'completed',
+                        )
+                      }
+                      aria-label="Select work status"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                    >
+                      <option value="working_in_progress">Working In Progress</option>
+                      <option value="delayed">Delayed</option>
+                      <option value="completed">Completed</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={workRemarks}
+                      onChange={(e) => setWorkRemarks(e.target.value)}
+                      placeholder="Remarks (required for Delayed / Completed)…"
+                      className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      disabled={workBusy}
+                      onClick={() => void handleUpdateWorkStatus()}
+                      className="rounded-lg bg-blue-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+                    >
+                      {workBusy ? 'Saving…' : 'Save Work Status'}
+                    </button>
+                  </div>
+                  {workFeedback && <div className="text-[11px] text-slate-700">{workFeedback}</div>}
+                </div>
+
+                {/* Linked Department Tasks (Extension 03) */}
+                <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-800">
+                      Linked Department Tasks ({linkedTasks.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTasksLoading(true);
+                        void fetchTicketTasks(selectedTicket.ref_number)
+                          .then((res) => {
+                            setLinkedTasks(res.tasks);
+                            setTaskHandoffs(res.handoffs);
+                          })
+                          .catch(() => undefined)
+                          .finally(() => setTasksLoading(false));
+                      }}
+                      className="text-[11px] font-medium text-blue-900 hover:underline"
+                    >
+                      {tasksLoading ? 'Loading…' : 'Refresh Tasks'}
+                    </button>
+                  </div>
+
+                  {taskError && (
+                    <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+                      {taskError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={newTaskTitle}
+                      onChange={(e) => setNewTaskTitle(e.target.value)}
+                      placeholder="New task title…"
+                      className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newTaskDept}
+                      onChange={(e) => setNewTaskDept(e.target.value)}
+                      placeholder="DEPT-01"
+                      className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-mono"
+                    />
+                    <select
+                      value={newTaskPrereq}
+                      onChange={(e) => setNewTaskPrereq(e.target.value)}
+                      aria-label="Prerequisite task"
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                    >
+                      <option value="">No prerequisite</option>
+                      {linkedTasks.map((t) => (
+                        <option key={t.task_id} value={t.task_id}>
+                          Depends on: {t.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={taskBusy || !newTaskTitle.trim()}
+                      onClick={() => {
+                        setTaskBusy(true);
+                        setTaskError('');
+                        void createTicketTask(selectedTicket.ref_number, {
+                          title: newTaskTitle.trim(),
+                          department_id: newTaskDept.trim() || 'DEPT-01',
+                          depends_on_task_id: newTaskPrereq || undefined,
+                        })
+                          .then((res) => {
+                            setLinkedTasks(res.tasks);
+                            setTaskHandoffs(res.handoffs);
+                            setNewTaskTitle('');
+                            setNewTaskPrereq('');
+                          })
+                          .catch((err) =>
+                            setTaskError(err instanceof Error ? err.message : 'Failed to create task.'),
+                          )
+                          .finally(() => setTaskBusy(false));
+                      }}
+                      className="rounded bg-blue-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+                    >
+                      Add Task
+                    </button>
+                  </div>
+
+                  {linkedTasks.length === 0 ? (
+                    <div className="text-[11px] text-slate-500">No linked department tasks yet.</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {linkedTasks.map((task) => {
+                        const tHandoffs = taskHandoffs.filter((h) => h.task_id === task.task_id);
+                        return (
+                          <div key={task.task_id} className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">{task.title}</span>
+                              <span className="font-mono text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200">
+                                {task.status.replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              {task.department_id} ({task.department_name}) · Owner: {task.owner}
+                              {task.depends_on_task_id ? ` · Prereq: ${task.depends_on_task_id}` : ''}
+                            </div>
+                            {task.loop_detected && (
+                              <div className="rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-900">
+                                Circular hand-off loop detected — Senior Officer alerted.
+                              </div>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {task.status === 'pending' && (
+                                <button
+                                  type="button"
+                                  disabled={taskBusy}
+                                  onClick={() => {
+                                    setTaskBusy(true);
+                                    setTaskError('');
+                                    void transitionTicketTask(task.task_id, 'in_progress')
+                                      .then((res) => {
+                                        setLinkedTasks(res.tasks);
+                                        setTaskHandoffs(res.handoffs);
+                                      })
+                                      .catch((err) =>
+                                        setTaskError(err instanceof Error ? err.message : 'Transition failed.'),
+                                      )
+                                      .finally(() => setTaskBusy(false));
+                                  }}
+                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100"
+                                >
+                                  Start
+                                </button>
+                              )}
+                              {task.status === 'in_progress' && (
+                                <button
+                                  type="button"
+                                  disabled={taskBusy}
+                                  onClick={() => {
+                                    setTaskBusy(true);
+                                    setTaskError('');
+                                    void transitionTicketTask(task.task_id, 'completed')
+                                      .then((res) => {
+                                        setLinkedTasks(res.tasks);
+                                        setTaskHandoffs(res.handoffs);
+                                      })
+                                      .catch((err) =>
+                                        setTaskError(err instanceof Error ? err.message : 'Transition failed.'),
+                                      )
+                                      .finally(() => setTaskBusy(false));
+                                  }}
+                                  className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+                                >
+                                  Complete
+                                </button>
+                              )}
+                              <input
+                                type="text"
+                                value={handoffTarget[task.task_id] ?? ''}
+                                onChange={(e) =>
+                                  setHandoffTarget((p) => ({ ...p, [task.task_id]: e.target.value }))
+                                }
+                                placeholder="To DEPT-02"
+                                className="w-20 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-mono"
+                              />
+                              <input
+                                type="text"
+                                value={handoffReason[task.task_id] ?? ''}
+                                onChange={(e) =>
+                                  setHandoffReason((p) => ({ ...p, [task.task_id]: e.target.value }))
+                                }
+                                placeholder="Handoff reason…"
+                                className="flex-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={taskBusy}
+                                onClick={() => {
+                                  setTaskBusy(true);
+                                  setTaskError('');
+                                  void handoffTicketTask(task.task_id, {
+                                    to_department_id: (handoffTarget[task.task_id] ?? '').trim(),
+                                    reason: (handoffReason[task.task_id] ?? '').trim(),
+                                  })
+                                    .then(() => fetchTicketTasks(selectedTicket.ref_number))
+                                    .then((res) => {
+                                      setLinkedTasks(res.tasks);
+                                      setTaskHandoffs(res.handoffs);
+                                    })
+                                    .catch((err) => {
+                                      setTaskError(err instanceof Error ? err.message : 'Handoff blocked.');
+                                      void fetchTicketTasks(selectedTicket.ref_number).then((res) => {
+                                        setLinkedTasks(res.tasks);
+                                        setTaskHandoffs(res.handoffs);
+                                      });
+                                    })
+                                    .finally(() => setTaskBusy(false));
+                                }}
+                                className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                              >
+                                Handoff
+                              </button>
+                            </div>
+                            {tHandoffs.length > 0 && (
+                              <div className="pt-1 border-t border-slate-200 space-y-0.5 text-[10px] text-slate-600">
+                                {tHandoffs.map((h) => (
+                                  <div key={h.handoff_id}>
+                                    {h.from_dept} → {h.to_dept}: {h.reason} {h.blocked ? '[BLOCKED LOOP]' : ''}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Field Evidence & Verification (Extension 04) */}
+                <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-800">
+                      Field Evidence & Verification ({evidenceItems.length})
+                    </span>
+                    <label className="cursor-pointer rounded bg-blue-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-800">
+                      {evidenceBusy ? 'Uploading…' : 'Upload After/Repair Photo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={evidenceBusy}
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                            if (!dataUrl) return;
+                            setEvidenceBusy(true);
+                            setEvidenceError('');
+                            void uploadTicketEvidence(selectedTicket.ref_number, {
+                              phase: 'after',
+                              image_data_url: dataUrl,
+                            })
+                              .then((res) => setEvidenceItems(res.items))
+                              .catch((err) =>
+                                setEvidenceError(err instanceof Error ? err.message : 'Upload failed.'),
+                              )
+                              .finally(() => setEvidenceBusy(false));
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {evidenceError && (
+                    <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+                      {evidenceError}
+                    </div>
+                  )}
+                  {evidenceItems.length === 0 ? (
+                    <div className="text-[11px] text-slate-500">No field evidence uploaded yet.</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {evidenceItems.map((ev) => (
+                        <div key={ev.evidence_id} className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] font-semibold uppercase text-slate-800">
+                              {ev.phase} · {ev.assessment} · EXIF: {ev.exif_status ?? 'missing'}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {ev.human_decision ? `Reviewed: ${ev.human_decision}` : 'Pending Human Review'}
+                            </span>
+                          </div>
+                          {ev.similarity_warning && (
+                            <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-900">
+                              {ev.similarity_warning}
+                            </div>
+                          )}
+                          <img
+                            src={ev.image_data_url}
+                            alt={`${ev.phase} evidence`}
+                            className="h-24 w-auto rounded border border-slate-200 object-cover"
+                          />
+                          <p className="text-[11px] text-slate-600">{ev.assessment_reason}</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(['approved', 'rejected', 'needs_more_evidence'] as const).map((dec) => (
+                              <button
+                                key={dec}
+                                type="button"
+                                disabled={evidenceBusy}
+                                onClick={() => {
+                                  setEvidenceBusy(true);
+                                  void reviewTicketEvidence(ev.evidence_id, { decision: dec })
+                                    .then((res) => setEvidenceItems(res.items))
+                                    .catch((err) =>
+                                      setEvidenceError(err instanceof Error ? err.message : 'Review failed.'),
+                                    )
+                                    .finally(() => setEvidenceBusy(false));
+                                }}
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium hover:bg-slate-100"
+                              >
+                                {dec.replace(/_/g, ' ')}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-700">SLA Prediction</span>
                   <span className={`font-semibold ${slaRiskTextColor(selectedTicket.sla_prediction.risk_level)}`}>

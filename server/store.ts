@@ -21,17 +21,32 @@ import {
 import type {
   AppStatePayload,
   AuditLogEntry,
+  CitizenAccount,
+  CitizenDraftRecord,
+  CitizenNotification,
   CitizenTicketView,
   Department,
   DraftComplaint,
+  EvidenceHumanDecision,
+  EvidenceItem,
+  EvidencePhase,
   GrievanceCategory,
+  GrievanceTask,
+  GrievanceTaskStatus,
   HistoricalGrievance,
+  HotspotReviewDecision,
+  HotspotReviewRecord,
   IncidentGroup,
   NotificationEvent,
   OverviewMetrics,
   PipelineTrace,
+  PolicyVersionRecord,
   PublicBootstrapPayload,
+  PublicCitizenProfile,
+  TaskHandoff,
   Ticket,
+  WorkStatus,
+  WorkStatusHistoryEntry,
   TraceSpan,
   WebhookEvent,
 } from '../src/core/types';
@@ -45,7 +60,23 @@ import {
   verifyTrackingCode,
 } from './auth';
 import { isGeminiConfigured } from './gemini';
+import { applyEscalationTransition } from './escalationEngine';
+import { assessEvidence } from './evidenceVerifier';
+import { analyzeRecurringHotspots } from './hotspotAnalyzer';
+import {
+  canResolveParentTicket,
+  createTask,
+  handoffTask,
+  transitionTask,
+} from './taskOrchestrator';
+import {
+  createInitialV1Policy,
+  getEffectiveCategories,
+  recalculateTicketSlaForPolicy,
+  validateSequentialPolicyUpdate,
+} from './policyEngine';
 import { PostgresDatabase, type DatabaseState } from './postgres';
+import { detectPromptInjection, redactPii } from './securityGuard';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'jansetu_db.json');
@@ -59,6 +90,8 @@ export class GrievanceStore {
   private storageBackend: 'postgres' | 'json_file' = 'json_file';
   private storageError: string | undefined;
   private saveChain: Promise<void> = Promise.resolve();
+  private silentCheckRunning = false;
+  private escalationCheckRunning = false;
 
   constructor() {
     this.ensureCsvFiles();
@@ -76,6 +109,297 @@ export class GrievanceStore {
       webhooks: [],
       notifications: [],
       officer_auth: null,
+      policy_versions: [createInitialV1Policy(this.categories)],
+      citizens: [],
+      citizen_notifications: [],
+      escalation_events: [],
+      grievance_tasks: [],
+      task_handoffs: [],
+      evidence_items: [],
+      citizen_drafts: [],
+      hotspot_reviews: [],
+    };
+  }
+
+  public toPublicCitizen(c: CitizenAccount): PublicCitizenProfile {
+    const { password_hash: _ph, ...pub } = c;
+    return pub;
+  }
+
+  public async registerCitizen(input: {
+    full_name: string;
+    mobile: string;
+    email: string;
+    password: string;
+    address: string;
+    district: string;
+    taluka: string;
+    ward_number?: string;
+  }): Promise<{ ok: true; citizen: PublicCitizenProfile } | { ok: false; status: number; error: string }> {
+    const email = input.email.trim().toLowerCase();
+    const mobile = input.mobile.trim().replace(/\s+/g, '');
+    const list = this.db.citizens ?? [];
+    if (list.some((c) => c.email.toLowerCase() === email)) {
+      return { ok: false, status: 409, error: 'An account with this email already exists.' };
+    }
+    if (list.some((c) => c.mobile === mobile)) {
+      return { ok: false, status: 409, error: 'An account with this mobile number already exists.' };
+    }
+    const citizen: CitizenAccount = {
+      citizen_id: `CIT-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      full_name: input.full_name.trim(),
+      mobile,
+      email,
+      password_hash: hashPassword(input.password),
+      address: input.address.trim(),
+      district: input.district.trim(),
+      taluka: input.taluka.trim(),
+      ward_number: input.ward_number?.trim() || undefined,
+      created_at: new Date().toISOString(),
+    };
+    this.db.citizens = [citizen, ...list];
+    await this.persist();
+    return { ok: true, citizen: this.toPublicCitizen(citizen) };
+  }
+
+  public loginCitizen(
+    identifier: string,
+    password: string,
+  ): { ok: true; citizen: PublicCitizenProfile } | { ok: false; error: string } {
+    const clean = identifier.trim().toLowerCase();
+    const cleanMobile = identifier.trim().replace(/\s+/g, '');
+    const list = this.db.citizens ?? [];
+    const found = list.find(
+      (c) => c.email.toLowerCase() === clean || c.mobile === cleanMobile,
+    );
+    if (!found || !verifyPassword(password, found.password_hash)) {
+      return { ok: false, error: 'Invalid email/mobile or password.' };
+    }
+    return { ok: true, citizen: this.toPublicCitizen(found) };
+  }
+
+  public getCitizenProfile(citizenId: string): PublicCitizenProfile | null {
+    const found = (this.db.citizens ?? []).find((c) => c.citizen_id === citizenId);
+    return found ? this.toPublicCitizen(found) : null;
+  }
+
+  public getCitizenTickets(citizenId: string): CitizenTicketView[] {
+    return this.db.tickets
+      .filter((t) => t.citizen_id === citizenId)
+      .map((t) => this.toCitizenTicketView(t));
+  }
+
+  public createCitizenNotification(params: {
+    citizenId?: string;
+    ticketRef: string;
+    title: string;
+    statusUpdate: string;
+    explanation: string;
+    eventKey: string;
+  }): CitizenNotification | null {
+    if (!params.citizenId) return null;
+    const list = this.db.citizen_notifications ?? [];
+    if (list.some((n) => n.event_key === params.eventKey)) {
+      return null; // Deduplicate same status transition
+    }
+    const notif: CitizenNotification = {
+      notification_id: `CNTF-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      citizen_id: params.citizenId,
+      ticket_ref: params.ticketRef,
+      title: params.title,
+      status_update: params.statusUpdate,
+      explanation: params.explanation,
+      created_at: new Date().toISOString(),
+      read: false,
+      event_key: params.eventKey,
+    };
+    this.db.citizen_notifications = [notif, ...list];
+    return notif;
+  }
+
+  public getCitizenNotifications(citizenId: string): {
+    notifications: CitizenNotification[];
+    unread_count: number;
+  } {
+    const notifications = (this.db.citizen_notifications ?? []).filter(
+      (n) => n.citizen_id === citizenId,
+    );
+    return {
+      notifications,
+      unread_count: notifications.filter((n) => !n.read).length,
+    };
+  }
+
+  public async markCitizenNotificationRead(
+    citizenId: string,
+    notificationId: string,
+  ): Promise<boolean> {
+    const list = this.db.citizen_notifications ?? [];
+    const target = list.find(
+      (n) => n.notification_id === notificationId && n.citizen_id === citizenId,
+    );
+    if (!target) return false;
+    target.read = true;
+    await this.persist();
+    return true;
+  }
+
+  public async markAllCitizenNotificationsRead(citizenId: string): Promise<number> {
+    const list = this.db.citizen_notifications ?? [];
+    let count = 0;
+    for (const n of list) {
+      if (n.citizen_id === citizenId && !n.read) {
+        n.read = true;
+        count += 1;
+      }
+    }
+    if (count > 0) await this.persist();
+    return count;
+  }
+
+  public getPolicyHistory(): PolicyVersionRecord[] {
+    if (!this.db.policy_versions || this.db.policy_versions.length === 0) {
+      this.db.policy_versions = [createInitialV1Policy(this.categories)];
+    }
+    return [...this.db.policy_versions].sort((a, b) => a.version - b.version);
+  }
+
+  public getActivePolicy(): PolicyVersionRecord {
+    const history = this.getPolicyHistory();
+    return history.find((p) => p.status === 'active') ?? history[history.length - 1];
+  }
+
+  public getEffectiveCategories(): GrievanceCategory[] {
+    return getEffectiveCategories(this.categories, this.getActivePolicy());
+  }
+
+  public async applyPolicyUpdate(
+    payload: unknown,
+    actorEmail: string,
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    error?: string;
+    policy?: PolicyVersionRecord;
+    idempotent?: boolean;
+    recalculated_tickets?: number;
+  }> {
+    const history = this.getPolicyHistory();
+    const validCategoryIds = new Set(this.categories.map((c) => c.category_id));
+    const validDepartmentIds = new Set(this.departments.map((d) => d.department_id));
+
+    const validation = validateSequentialPolicyUpdate({
+      payload,
+      history,
+      validCategoryIds,
+      validDepartmentIds,
+    });
+
+    if (!validation.ok) {
+      return { ok: false, status: validation.status, error: validation.error };
+    }
+
+    if (validation.idempotentExisting) {
+      return {
+        ok: true,
+        status: 200,
+        policy: validation.idempotentExisting,
+        idempotent: true,
+        recalculated_tickets: 0,
+      };
+    }
+
+    const { parsed } = validation;
+    const nowIso = new Date().toISOString();
+    const idempotencyKey = parsed.idempotency_key ?? `policy-v${parsed.version}-${Date.now()}`;
+
+    for (const pv of history) {
+      if (pv.status === 'active') {
+        pv.status = 'superseded';
+      }
+    }
+
+    const newPolicy: PolicyVersionRecord = {
+      version: parsed.version,
+      label: parsed.label,
+      summary: parsed.summary,
+      status: 'active',
+      applied_at: nowIso,
+      applied_by: actorEmail,
+      idempotency_key: idempotencyKey,
+      schema_config: {
+        category_overrides: parsed.category_overrides,
+        required_fields: parsed.required_fields,
+      },
+      affected_tickets_count: 0,
+    };
+
+    const effectiveCats = getEffectiveCategories(this.categories, newPolicy);
+    const catMap = new Map(effectiveCats.map((c) => [c.category_id, c]));
+    const deptMap = new Map(this.departments.map((d) => [d.department_id, d]));
+
+    let recalculatedCount = 0;
+    const updatedTicketRefs: string[] = [];
+    const newAuditIds: string[] = [];
+
+    for (const ticket of this.db.tickets) {
+      if (ticket.status === 'resolved' || ticket.status === 'auto_resolved') continue;
+      const updatedCat = catMap.get(ticket.category_id);
+      if (!updatedCat) continue;
+
+      const slaResult = recalculateTicketSlaForPolicy({
+        ticket,
+        updatedCategory: updatedCat,
+      });
+
+      const deptChanged = ticket.department_id !== updatedCat.department_id;
+      if (deptChanged) {
+        const newDept = deptMap.get(updatedCat.department_id);
+        if (newDept) {
+          ticket.department_id = newDept.department_id;
+          ticket.department_name = newDept.department_name;
+        }
+      }
+
+      if (slaResult.updated || deptChanged) {
+        recalculatedCount += 1;
+        ticket.updated_at = nowIso;
+        updatedTicketRefs.push(ticket.ref_number);
+
+        const auditId = `AUD-POL-${parsed.version}-${ticket.ref_number}`;
+        const auditEntry: AuditLogEntry = {
+          audit_id: auditId,
+          ticket_ref: ticket.ref_number,
+          actor: 'AI_SYSTEM',
+          actor_name: actorEmail,
+          model: 'policy-engine-v1',
+          confidence: 1,
+          timestamp: nowIso,
+          action: `POLICY_V${parsed.version}_APPLIED`,
+          reasoning: `Policy V${parsed.version} applied. Previous SLA: ${slaResult.previousSlaDays}d (${slaResult.previousRemainingHours}h rem) -> New SLA: ${slaResult.newSlaDays}d (${slaResult.newRemainingHours}h rem). Original ID and created_at preserved.`,
+        
+        };
+        this.db.audit_logs.unshift(auditEntry);
+        newAuditIds.push(auditId);
+      }
+    }
+
+    newPolicy.affected_tickets_count = recalculatedCount;
+    this.db.policy_versions = [...history, newPolicy];
+
+    await this.persist({
+      delta: {
+        ticketRefs: updatedTicketRefs,
+        auditIds: newAuditIds,
+      },
+    });
+
+    return {
+      ok: true,
+      status: 201,
+      policy: newPolicy,
+      idempotent: false,
+      recalculated_tickets: recalculatedCount,
     };
   }
 
@@ -152,6 +476,27 @@ export class GrievanceStore {
   public toCitizenTicketView(ticket: Ticket): CitizenTicketView {
     return {
       ref_number: ticket.ref_number,
+      citizen_id: ticket.citizen_id,
+      escalation_level: ticket.escalation_level,
+      escalation_deadline_at: ticket.escalation_deadline_at,
+      requires_human_intervention: ticket.requires_human_intervention,
+      work_status: ticket.work_status,
+      work_status_remarks: ticket.work_status_remarks,
+      work_status_updated_at: ticket.work_status_updated_at,
+      work_status_history: (ticket.work_status_history ?? []).map((w) => ({
+        ...w,
+        updated_by: 'Department Officer',
+      })),
+      escalation_history: (this.db.escalation_events ?? [])
+        .filter((e) => e.ticket_ref === ticket.ref_number)
+        .map((e) => ({
+          event_id: e.event_id,
+          from_tier: e.from_tier,
+          to_tier: e.to_tier,
+          new_deadline_at: e.new_deadline_at,
+          reason: e.reason,
+          created_at: e.created_at,
+        })),
       created_at: ticket.created_at,
       updated_at: ticket.updated_at,
       status: ticket.status,
@@ -842,8 +1187,23 @@ export class GrievanceStore {
       modelName?: string;
       customAckMessage?: string;
       deferLangfuseSync?: boolean;
+      citizenId?: string;
     },
   ): Promise<{ ticket: Ticket; trace: PipelineTrace; ackMessage: string; trackingCode: string }> {
+    if (draft.idempotency_key) {
+      const existing = this.db.tickets.find((t) => t.idempotency_key === draft.idempotency_key);
+      if (existing) {
+        const existingTrace =
+          this.db.traces.find((tr) => tr.trace_id === existing.trace_id) ?? this.db.traces[0];
+        return {
+          ticket: existing,
+          trace: existingTrace,
+          ackMessage: `Idempotent replay: grievance ${existing.ref_number} was already registered.`,
+          trackingCode: '',
+        };
+      }
+    }
+
     const res = this.insertTicketFromDraftInternal(draft, {
       createdAtIso: new Date().toISOString(),
       elapsedHours: 0,
@@ -851,7 +1211,18 @@ export class GrievanceStore {
       modelName: options?.modelName ?? 'gemini-3.5-flash-lite',
       customAckMessage: options?.customAckMessage,
       generateTrackingCode: true,
+      citizenId: options?.citizenId,
     });
+    if (options?.citizenId) {
+      this.createCitizenNotification({
+        citizenId: options.citizenId,
+        ticketRef: res.ticket.ref_number,
+        title: `Grievance ${res.ticket.ref_number} Registered`,
+        statusUpdate: res.ticket.status,
+        explanation: `Your grievance has been registered and assigned to ${res.ticket.department_name}.`,
+        eventKey: `${res.ticket.ref_number}:registered`,
+      });
+    }
     if (!options?.deferLangfuseSync) {
       await this.emitLangfuseTrace(res.trace);
     }
@@ -907,22 +1278,55 @@ export class GrievanceStore {
       modelName: string;
       customAckMessage?: string;
       generateTrackingCode?: boolean;
+      citizenId?: string;
     },
   ): { ticket: Ticket; trace: PipelineTrace; trackingCode?: string } {
     this.db.sequence += 1;
     const refNumber = `GRV-2026-${this.db.sequence}`;
     const traceId = `TRC-${Date.now().toString(36).toUpperCase()}-${this.db.sequence}`;
-    const matchedCategory = this.categories.find((c) => c.category_id === draft.category_id);
+    const effectiveCats = this.getEffectiveCategories();
+    const matchedCategory = effectiveCats.find((c) => c.category_id === draft.category_id);
     const categoryUnknown = !matchedCategory || Boolean(draft.category_unknown);
     const matchedTaluka = TALUKAS.find(
       (t) => t.toLowerCase() === (draft.taluka ?? '').trim().toLowerCase(),
     );
     const talukaUnknown = !matchedTaluka || Boolean(draft.taluka_unknown);
     const resolvedTaluka = matchedTaluka ?? 'Unconfirmed';
-    const category = matchedCategory ?? this.categories[0];
+    const category = matchedCategory ?? effectiveCats[0];
     const department =
       this.departments.find((d) => d.department_id === category.department_id) ?? this.departments[0];
     const trackingCode = opts.generateTrackingCode ? generateTrackingCode() : undefined;
+
+    if (draft.ai_recommended_category_id && draft.ai_recommended_category_id !== category.category_id) {
+      this.db.audit_logs.unshift({
+        audit_id: `AUD-CAT-${Date.now().toString(36).toUpperCase()}-${this.db.sequence}`,
+        ticket_ref: refNumber,
+        actor: 'CITIZEN',
+        actor_name: draft.citizen_name || 'Citizen',
+        model: 'citizen-override',
+        confidence: 1,
+        timestamp: opts.createdAtIso,
+        action: 'CITIZEN_CATEGORY_OVERRIDE',
+        reasoning: `Citizen corrected AI-recommended category ${draft.ai_recommended_category_id} (${draft.ai_recommended_category_name} / ${draft.ai_recommended_subcategory}) to ${category.category_id} (${category.category_name} / ${category.subcategory}).`,
+      });
+    }
+
+    const injectionCheck = detectPromptInjection(`${draft.raw_text} ${draft.description}`);
+    if (injectionCheck.detected) {
+      this.db.audit_logs.unshift({
+        audit_id: `AUD-SEC-${Date.now().toString(36).toUpperCase()}-${this.db.sequence}`,
+        ticket_ref: refNumber,
+        actor: 'AI_SYSTEM',
+        actor_name: 'security-guard',
+        model: 'deterministic-security-guard',
+        confidence: 1,
+        timestamp: opts.createdAtIso,
+        action: 'SECURITY_BLOCKED',
+        reasoning: redactPii(
+          `Blocked prompt-injection patterns [${injectionCheck.patterns.join(', ')}] (${injectionCheck.blockedActions.join(', ')}). Genuine complaint preserved; auto-resolution blocked and routed to human review.`,
+        ),
+      });
+    }
 
     const spans: TraceSpan[] = [];
     const baseMs = Date.parse(opts.createdAtIso);
@@ -1050,6 +1454,14 @@ export class GrievanceStore {
       citizenName: draft.citizen_name,
     });
 
+    if (injectionCheck.detected) {
+      policyGate.allowed_auto_action = false;
+      policyGate.action = 'human_review_hold';
+      policyGate.reasons.push(
+        `Prompt-injection attempt blocked (${injectionCheck.patterns.join(', ')}); auto-resolution disabled.`,
+      );
+    }
+
     if (categoryUnknown || talukaUnknown) {
       policyGate.allowed_auto_action = false;
       policyGate.action = 'human_review_hold';
@@ -1105,6 +1517,8 @@ export class GrievanceStore {
 
     const ticket: Ticket = {
       ref_number: refNumber,
+      citizen_id: opts.citizenId,
+      idempotency_key: draft.idempotency_key,
       created_at: opts.createdAtIso,
       updated_at: opts.createdAtIso,
       status,
@@ -1278,6 +1692,498 @@ export class GrievanceStore {
     return this.toCitizenTicketView(ticket);
   }
 
+  public async processSilentCitizenChecks(nowMs = Date.now()): Promise<{
+    reminders_sent: number;
+    flagged_for_human: number;
+  }> {
+    if (this.silentCheckRunning) return { reminders_sent: 0, flagged_for_human: 0 };
+    this.silentCheckRunning = true;
+    let remindersSent = 0;
+    let flaggedForHuman = 0;
+    try {
+      const cutoffMs = 48 * 3_600_000;
+      const nowIso = new Date(nowMs).toISOString();
+      const updatedRefs: string[] = [];
+
+      for (const ticket of this.db.tickets) {
+        if (ticket.status !== 'auto_resolved' && ticket.status !== 'open') continue;
+        const updatedMs = Date.parse(ticket.updated_at || ticket.created_at);
+        if (!Number.isFinite(updatedMs) || nowMs - updatedMs < cutoffMs) continue;
+
+        if (ticket.citizen_id) {
+          const notif = this.createCitizenNotification({
+            citizenId: ticket.citizen_id,
+            ticketRef: ticket.ref_number,
+            title: `Reminder: Action needed on ${ticket.ref_number}`,
+            statusUpdate: ticket.status,
+            explanation:
+              'Please confirm if your issue is resolved or dispute to reopen. Silence will never be treated as confirmation.',
+            eventKey: `${ticket.ref_number}:silent_reminder_48h`,
+          });
+          if (notif) remindersSent += 1;
+        }
+
+        if ((ticket.urgency === 'critical' || ticket.urgency === 'high') && ticket.status === 'open') {
+          ticket.status = 'human_review_hold';
+          ticket.updated_at = nowIso;
+          updatedRefs.push(ticket.ref_number);
+          flaggedForHuman += 1;
+          this.db.audit_logs.unshift({
+            audit_id: `AUD-SILENT-${Date.now().toString(36).toUpperCase()}-${ticket.ref_number}`,
+            ticket_ref: ticket.ref_number,
+            actor: 'AI_SYSTEM',
+            actor_name: 'silent-citizen-monitor',
+            model: 'deterministic-policy-engine',
+            confidence: 1,
+            timestamp: nowIso,
+            action: 'SILENT_URGENT_HUMAN_FLAG',
+            reasoning:
+              'Urgent grievance had no citizen response for >48h; flagged for human review. Silence never counts as resolution confirmation.',
+          });
+        }
+      }
+
+      if (remindersSent > 0 || updatedRefs.length > 0) {
+        await this.persist({ delta: { ticketRefs: updatedRefs } });
+      }
+      return { reminders_sent: remindersSent, flagged_for_human: flaggedForHuman };
+    } finally {
+      this.silentCheckRunning = false;
+    }
+  }
+
+  public async processEscalationChecks(nowMs = Date.now()): Promise<{
+    escalated_count: number;
+    human_intervention_count: number;
+  }> {
+    if (this.escalationCheckRunning) return { escalated_count: 0, human_intervention_count: 0 };
+    this.escalationCheckRunning = true;
+    let escalatedCount = 0;
+    let humanInterventionCount = 0;
+    try {
+      const existingEvents = this.db.escalation_events ?? [];
+      const updatedRefs: string[] = [];
+
+      for (const ticket of this.db.tickets) {
+        if (ticket.status === 'resolved' || ticket.status === 'auto_resolved') continue;
+        if (ticket.requires_human_intervention) continue;
+        if (!ticket.escalation_deadline_at) continue;
+
+        const deadlineMs = Date.parse(ticket.escalation_deadline_at);
+        if (!Number.isFinite(deadlineMs) || nowMs <= deadlineMs) continue;
+
+        const currentTier = (ticket.escalation_level ?? 1) as 1 | 2 | 3;
+        const dept = this.departments.find((d) => d.department_id === ticket.department_id);
+        const res = applyEscalationTransition({
+          ticket,
+          department: dept,
+          existingEvents,
+          triggerKey: `${ticket.ref_number}:sla_miss_tier_${currentTier}`,
+          reason: `Tier ${currentTier} missed deadline (${ticket.escalation_deadline_at}).`,
+          nowMs,
+        });
+
+        if (res.applied && res.event) {
+          existingEvents.unshift(res.event);
+          this.db.escalation_events = existingEvents;
+          updatedRefs.push(ticket.ref_number);
+          if (res.humanInterventionTriggered) {
+            humanInterventionCount += 1;
+          } else {
+            escalatedCount += 1;
+          }
+
+          this.db.audit_logs.unshift({
+            audit_id: `AUD-ESC-${Date.now().toString(36).toUpperCase()}-${ticket.ref_number}`,
+            ticket_ref: ticket.ref_number,
+            actor: 'AI_SYSTEM',
+            actor_name: 'escalation-scheduler',
+            model: 'deterministic-escalation-engine',
+            confidence: 1,
+            timestamp: res.event.created_at,
+            action: res.humanInterventionTriggered
+              ? 'SENIOR_DEADLINE_MISSED_HUMAN_INTERVENTION'
+              : `ESCALATED_TO_TIER_${res.event.to_tier}`,
+            reasoning: res.event.reason,
+          });
+
+          if (ticket.citizen_id) {
+            this.createCitizenNotification({
+              citizenId: ticket.citizen_id,
+              ticketRef: ticket.ref_number,
+              title: res.humanInterventionTriggered
+                ? `Grievance ${ticket.ref_number}: Human Intervention Flagged`
+                : `Grievance ${ticket.ref_number}: Escalated to Tier ${res.event.to_tier}`,
+              statusUpdate: ticket.status,
+              explanation: res.event.reason,
+              eventKey: res.event.trigger_key,
+            });
+          }
+        }
+      }
+
+      if (updatedRefs.length > 0) {
+        await this.persist({ delta: { ticketRefs: updatedRefs } });
+      }
+      return { escalated_count: escalatedCount, human_intervention_count: humanInterventionCount };
+    } finally {
+      this.escalationCheckRunning = false;
+    }
+  }
+
+  public getRecurringHotspots(filters?: {
+    windowDays?: number;
+    taluka?: string;
+    categoryId?: string;
+  }) {
+    return analyzeRecurringHotspots({
+      tickets: this.db.tickets,
+      history: this.history,
+      reviews: this.db.hotspot_reviews ?? [],
+      windowDays: filters?.windowDays,
+      taluka: filters?.taluka,
+      categoryId: filters?.categoryId,
+    });
+  }
+
+  public async reviewHotspot(params: {
+    hotspotId: string;
+    decision: HotspotReviewDecision;
+    remarks?: string;
+    officerEmail: string;
+  }): Promise<HotspotReviewRecord> {
+    const record: HotspotReviewRecord = {
+      hotspot_id: params.hotspotId,
+      decision: params.decision,
+      remarks: params.remarks?.trim() || undefined,
+      reviewed_by: params.officerEmail,
+      reviewed_at: new Date().toISOString(),
+    };
+    const list = this.db.hotspot_reviews ?? [];
+    this.db.hotspot_reviews = [record, ...list.filter((r) => r.hotspot_id !== params.hotspotId)];
+    await this.persist();
+    return record;
+  }
+
+  public listCitizenDrafts(citizenId: string): CitizenDraftRecord[] {
+    return (this.db.citizen_drafts ?? []).filter((d) => d.citizen_id === citizenId);
+  }
+
+  public getCitizenDraft(citizenId: string, draftId: string): CitizenDraftRecord | null {
+    return (
+      (this.db.citizen_drafts ?? []).find(
+        (d) => d.draft_id === draftId && d.citizen_id === citizenId,
+      ) ?? null
+    );
+  }
+
+  public async saveCitizenDraft(
+    citizenId: string,
+    draft: DraftComplaint,
+  ): Promise<{ ok: true; record: CitizenDraftRecord } | { ok: false; status: number; error: string }> {
+    const list = this.db.citizen_drafts ?? [];
+    const existing = list.find((d) => d.draft_id === draft.draft_id);
+    if (existing && existing.citizen_id !== citizenId) {
+      return { ok: false, status: 403, error: 'Unauthorized to modify another citizen draft.' };
+    }
+    const nowIso = new Date().toISOString();
+    const record: CitizenDraftRecord = {
+      draft_id: draft.draft_id,
+      citizen_id: citizenId,
+      draft,
+      created_at: existing?.created_at ?? nowIso,
+      updated_at: nowIso,
+    };
+    this.db.citizen_drafts = [record, ...list.filter((d) => d.draft_id !== draft.draft_id)];
+    await this.persist();
+    return { ok: true, record };
+  }
+
+  public async deleteCitizenDraft(
+    citizenId: string,
+    draftId: string,
+  ): Promise<{ ok: boolean; status: number; error?: string }> {
+    const list = this.db.citizen_drafts ?? [];
+    const existing = list.find((d) => d.draft_id === draftId);
+    if (!existing) return { ok: false, status: 404, error: 'Draft not found.' };
+    if (existing.citizen_id !== citizenId) {
+      return { ok: false, status: 403, error: 'Unauthorized to delete another citizen draft.' };
+    }
+    this.db.citizen_drafts = list.filter((d) => d.draft_id !== draftId);
+    await this.persist();
+    return { ok: true, status: 200 };
+  }
+
+  public getEvidenceForTicket(ticketRef: string): EvidenceItem[] {
+    return (this.db.evidence_items ?? []).filter((e) => e.ticket_ref === ticketRef);
+  }
+
+  public async addTicketEvidence(params: {
+    ticketRef: string;
+    phase: EvidencePhase;
+    imageDataUrl: string;
+    exifTimestamp?: string | null;
+    exifGps?: { lat: number; lng: number } | null;
+    actorName: string;
+  }): Promise<{ ok: true; item: EvidenceItem } | { ok: false; status: number; error: string }> {
+    const ticket = this.getTicket(params.ticketRef);
+    if (!ticket) {
+      return { ok: false, status: 404, error: `Ticket ${params.ticketRef} not found.` };
+    }
+    const existing = this.db.evidence_items ?? [];
+    const res = assessEvidence({
+      ticketRef: params.ticketRef,
+      phase: params.phase,
+      imageDataUrl: params.imageDataUrl,
+      exifTimestamp: params.exifTimestamp,
+      exifGps: params.exifGps,
+      existingEvidence: existing,
+    });
+    if (!res.ok) return res;
+
+    this.db.evidence_items = [res.item, ...existing];
+    this.db.audit_logs.unshift({
+      audit_id: `AUD-EVD-${Date.now().toString(36).toUpperCase()}-${res.item.evidence_id}`,
+      ticket_ref: params.ticketRef,
+      actor: params.phase === 'after' ? 'HUMAN_OFFICER' : 'CITIZEN',
+      actor_name: params.actorName,
+      model: 'evidence-verifier',
+      confidence: 1,
+      timestamp: res.item.created_at,
+      action: `EVIDENCE_${params.phase.toUpperCase()}_${res.item.assessment.toUpperCase()}`,
+      reasoning: res.item.assessment_reason,
+    });
+    await this.persist();
+    return { ok: true, item: res.item };
+  }
+
+  public async reviewTicketEvidence(params: {
+    evidenceId: string;
+    decision: EvidenceHumanDecision;
+    reason?: string;
+    officerEmail: string;
+  }): Promise<{ ok: true; item: EvidenceItem } | { ok: false; status: number; error: string }> {
+    const existing = this.db.evidence_items ?? [];
+    const item = existing.find((e) => e.evidence_id === params.evidenceId);
+    if (!item) {
+      return { ok: false, status: 404, error: `Evidence ${params.evidenceId} not found.` };
+    }
+    const nowIso = new Date().toISOString();
+    item.human_decision = params.decision;
+    item.reviewed_by = params.officerEmail;
+    item.reviewed_at = nowIso;
+    if (params.reason?.trim()) {
+      item.assessment_reason = `${item.assessment_reason} Officer note: ${params.reason.trim()}`;
+    }
+
+    this.db.audit_logs.unshift({
+      audit_id: `AUD-EVR-${Date.now().toString(36).toUpperCase()}-${item.evidence_id}`,
+      ticket_ref: item.ticket_ref,
+      actor: 'HUMAN_OFFICER',
+      actor_name: params.officerEmail,
+      model: 'human-evidence-review',
+      confidence: 1,
+      timestamp: nowIso,
+      action: `EVIDENCE_REVIEW_${params.decision.toUpperCase()}`,
+      reasoning: params.reason?.trim() || `Officer marked evidence ${params.decision}.`,
+    });
+
+    const ticket = this.getTicket(item.ticket_ref);
+    if (ticket?.citizen_id && (params.decision === 'needs_more_evidence' || params.decision === 'rejected')) {
+      this.createCitizenNotification({
+        citizenId: ticket.citizen_id,
+        ticketRef: ticket.ref_number,
+        title: `Evidence Update on ${ticket.ref_number}: ${params.decision.replace(/_/g, ' ').toUpperCase()}`,
+        statusUpdate: ticket.status,
+        explanation: params.reason?.trim() || 'Additional field evidence has been requested by the reviewing officer.',
+        eventKey: `${ticket.ref_number}:evd_review:${item.evidence_id}:${params.decision}`,
+      });
+    }
+
+    await this.persist();
+    return { ok: true, item };
+  }
+
+  public getTasksForTicket(ticketRef: string): {
+    tasks: GrievanceTask[];
+    handoffs: TaskHandoff[];
+  } {
+    return {
+      tasks: (this.db.grievance_tasks ?? []).filter((t) => t.ticket_ref === ticketRef),
+      handoffs: (this.db.task_handoffs ?? []).filter((h) => h.ticket_ref === ticketRef),
+    };
+  }
+
+  public canResolveTicket(ticketRef: string): { allowed: boolean; incompleteTasks: GrievanceTask[] } {
+    return canResolveParentTicket(ticketRef, this.db.grievance_tasks ?? []);
+  }
+
+  public async createTicketTask(params: {
+    ticketRef: string;
+    title: string;
+    departmentId: string;
+    owner?: string;
+    deadlineAt?: string;
+    dependsOnTaskId?: string;
+  }): Promise<{ ok: true; task: GrievanceTask } | { ok: false; status: number; error: string }> {
+    const ticket = this.getTicket(params.ticketRef);
+    if (!ticket) {
+      return { ok: false, status: 404, error: `Ticket ${params.ticketRef} not found.` };
+    }
+    const dept = this.departments.find((d) => d.department_id === params.departmentId);
+    if (!dept) {
+      return { ok: false, status: 400, error: `Unknown department_id "${params.departmentId}".` };
+    }
+    const existingTasks = this.db.grievance_tasks ?? [];
+    const res = createTask({
+      ticket,
+      title: params.title,
+      department: dept,
+      owner: params.owner,
+      deadlineAt: params.deadlineAt,
+      dependsOnTaskId: params.dependsOnTaskId,
+      existingTasks,
+    });
+    if (!res.ok) return res;
+    this.db.grievance_tasks = [...existingTasks, res.task];
+    await this.persist();
+    return { ok: true, task: res.task };
+  }
+
+  public async transitionTicketTask(params: {
+    taskId: string;
+    nextStatus: Exclude<GrievanceTaskStatus, 'blocked_loop'>;
+  }): Promise<{ ok: true; task: GrievanceTask } | { ok: false; status: number; error: string }> {
+    const existingTasks = this.db.grievance_tasks ?? [];
+    const task = existingTasks.find((t) => t.task_id === params.taskId);
+    if (!task) {
+      return { ok: false, status: 404, error: `Task ${params.taskId} not found.` };
+    }
+    const res = transitionTask({ task, nextStatus: params.nextStatus, existingTasks });
+    if (!res.ok) return res;
+    await this.persist();
+    return { ok: true, task: res.task };
+  }
+
+  public async handoffTicketTask(params: {
+    taskId: string;
+    toDepartmentId: string;
+    reason: string;
+    officerEmail: string;
+  }): Promise<{
+    ok: boolean;
+    status: number;
+    loopDetected: boolean;
+    task?: GrievanceTask;
+    handoff?: TaskHandoff;
+    error?: string;
+  }> {
+    const existingTasks = this.db.grievance_tasks ?? [];
+    const task = existingTasks.find((t) => t.task_id === params.taskId);
+    if (!task) {
+      return { ok: false, status: 404, loopDetected: false, error: `Task ${params.taskId} not found.` };
+    }
+    const toDept = this.departments.find((d) => d.department_id === params.toDepartmentId);
+    if (!toDept) {
+      return { ok: false, status: 400, loopDetected: false, error: `Unknown department_id "${params.toDepartmentId}".` };
+    }
+    const existingHandoffs = this.db.task_handoffs ?? [];
+    const res = handoffTask({
+      task,
+      toDepartment: toDept,
+      reason: params.reason,
+      existingHandoffs,
+    });
+    this.db.task_handoffs = [...existingHandoffs, res.handoff];
+
+    if (res.loopDetected) {
+      this.db.audit_logs.unshift({
+        audit_id: `AUD-LOOP-${Date.now().toString(36).toUpperCase()}-${task.task_id}`,
+        ticket_ref: task.ticket_ref,
+        actor: 'HUMAN_OFFICER',
+        actor_name: params.officerEmail,
+        model: 'task-orchestrator',
+        confidence: 1,
+        timestamp: res.handoff.created_at,
+        action: 'HANDOFF_LOOP_BLOCKED',
+        reasoning: res.seniorAlertMessage || 'Circular hand-off loop detected and blocked.',
+      });
+    }
+
+    await this.persist();
+    return {
+      ok: res.ok,
+      status: res.ok ? 200 : 409,
+      loopDetected: res.loopDetected,
+      task,
+      handoff: res.handoff,
+      error: res.error,
+    };
+  }
+
+  public async updateTicketWorkStatus(params: {
+    refNumber: string;
+    workStatus: Exclude<WorkStatus, 'not_started'>;
+    remarks?: string;
+    officerEmail: string;
+  }): Promise<{ ok: true; ticket: Ticket } | { ok: false; status: number; error: string }> {
+    const ticket = this.getTicket(params.refNumber);
+    if (!ticket) {
+      return { ok: false, status: 404, error: `Ticket ${params.refNumber} not found.` };
+    }
+    const cleanRemarks = (params.remarks ?? '').trim();
+    if ((params.workStatus === 'delayed' || params.workStatus === 'completed') && !cleanRemarks) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Remarks are required when marking work status as ${params.workStatus}.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const prev: WorkStatus = ticket.work_status ?? 'not_started';
+    const entry: WorkStatusHistoryEntry = {
+      entry_id: `WRK-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      previous_work_status: prev,
+      new_work_status: params.workStatus,
+      remarks: cleanRemarks || `Work status updated to ${params.workStatus.replace(/_/g, ' ')}.`,
+      updated_by: params.officerEmail,
+      timestamp: nowIso,
+    };
+
+    ticket.work_status = params.workStatus;
+    ticket.work_status_remarks = entry.remarks;
+    ticket.work_status_updated_at = nowIso;
+    ticket.work_status_history = [entry, ...(ticket.work_status_history ?? [])];
+    ticket.updated_at = nowIso;
+
+    this.db.audit_logs.unshift({
+      audit_id: `AUD-WRK-${Date.now().toString(36).toUpperCase()}-${ticket.ref_number}`,
+      ticket_ref: ticket.ref_number,
+      actor: 'HUMAN_OFFICER',
+      actor_name: params.officerEmail,
+      model: 'officer-work-status',
+      confidence: 1,
+      timestamp: nowIso,
+      action: `WORK_STATUS_${params.workStatus.toUpperCase()}`,
+      reasoning: entry.remarks,
+    });
+
+    if (ticket.citizen_id) {
+      this.createCitizenNotification({
+        citizenId: ticket.citizen_id,
+        ticketRef: ticket.ref_number,
+        title: `Work Update on ${ticket.ref_number}: ${params.workStatus.replace(/_/g, ' ').toUpperCase()}`,
+        statusUpdate: params.workStatus,
+        explanation: entry.remarks,
+        eventKey: `${ticket.ref_number}:work:${params.workStatus}:${nowIso.slice(0, 16)}`,
+      });
+    }
+
+    await this.persist({ delta: { ticketRefs: [ticket.ref_number] } });
+    return { ok: true, ticket };
+  }
+
   public recordOfficerOrCitizenAction(params: {
     refNumber: string;
     actor: 'HUMAN_OFFICER' | 'CITIZEN';
@@ -1296,10 +2202,35 @@ export class GrievanceStore {
     ticket.status = params.nextStatus;
     ticket.updated_at = nowIso;
 
+    if (ticket.citizen_id) {
+      this.createCitizenNotification({
+        citizenId: ticket.citizen_id,
+        ticketRef: ticket.ref_number,
+        title: `Grievance ${ticket.ref_number} Updated: ${params.nextStatus.replace(/_/g, ' ').toUpperCase()}`,
+        statusUpdate: params.nextStatus,
+        explanation: params.note?.trim()
+          ? `${params.summary} Note: ${params.note.trim()}`
+          : params.summary,
+        eventKey: `${ticket.ref_number}:status:${params.nextStatus}:${nowIso.slice(0, 16)}`,
+      });
+    }
+
     if (params.isDispute) {
       ticket.dispute_count += 1;
       ticket.dispute_reason = params.note;
       ticket.citizen_confirmed = false;
+      const escDept = this.departments.find((d) => d.department_id === ticket.department_id);
+      const escRes = applyEscalationTransition({
+        ticket,
+        department: escDept,
+        existingEvents: this.db.escalation_events ?? [],
+        triggerKey: `${ticket.ref_number}:dispute_tier1:${ticket.dispute_count}`,
+        reason: `Citizen disputed resolution (#${ticket.dispute_count}): ${params.note || params.summary}`,
+        forceTier: 1,
+      });
+      if (escRes.applied && escRes.event) {
+        this.db.escalation_events = [escRes.event, ...(this.db.escalation_events ?? [])];
+      }
       const cat = this.categories.find((c) => c.category_id === ticket.category_id) ?? this.categories[0];
       ticket.sla_prediction = predictSlaRisk({
         category: cat,
@@ -1423,8 +2354,9 @@ export class GrievanceStore {
   }
 
   public getPublicBootstrap(): PublicBootstrapPayload {
+    const effectiveCats = this.getEffectiveCategories();
     return {
-      categories: this.categories.map((c) => ({
+      categories: effectiveCats.map((c) => ({
         category_id: c.category_id,
         category_name: c.category_name,
         subcategory: c.subcategory,
@@ -1441,6 +2373,7 @@ export class GrievanceStore {
       demo_scenarios: DEMO_SCENARIOS,
       gemini_configured: isGeminiConfigured(),
       officer_auth: this.getOfficerAuthStatus(),
+      active_policy: this.getActivePolicy(),
     };
   }
 
@@ -1452,7 +2385,7 @@ export class GrievanceStore {
       traces: this.db.traces,
       webhooks: this.db.webhooks,
       notifications: this.db.notifications,
-      categories: this.categories,
+      categories: this.getEffectiveCategories(),
       departments: this.departments,
       talukas: TALUKAS,
       metrics: this.getMetrics(),

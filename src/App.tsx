@@ -338,6 +338,7 @@ export default function App() {
               categories={bootstrap.categories}
               talukas={bootstrap.talukas}
               demoScenarios={bootstrap.demo_scenarios}
+              activePolicy={bootstrap.active_policy}
               onTicketSubmitted={handleTicketSubmitted}
             />
           )}

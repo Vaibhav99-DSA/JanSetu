@@ -105,3 +105,78 @@ export function verifyTrackingCode(providedCode: string, storedHash?: string): b
   const computed = hashTrackingCode(providedCode);
   return timingSafeEqualHex(computed, storedHash);
 }
+
+interface CitizenSessionRecord {
+  citizenId: string;
+  email: string;
+  role: 'citizen';
+  expiresAtMs: number;
+}
+
+const CITIZEN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const citizenSessions = new Map<string, CitizenSessionRecord>();
+export const CITIZEN_COOKIE_NAME = 'jansetu_citizen_session';
+
+export function createCitizenSession(citizenId: string, email: string): {
+  token: string;
+  expiresAt: string;
+  maxAgeSec: number;
+} {
+  const now = Date.now();
+  for (const [key, sess] of citizenSessions.entries()) {
+    if (sess.expiresAtMs <= now) citizenSessions.delete(key);
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAtMs = now + CITIZEN_SESSION_TTL_MS;
+  citizenSessions.set(sha256Hex(token), {
+    citizenId,
+    email,
+    role: 'citizen',
+    expiresAtMs,
+  });
+  return {
+    token,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    maxAgeSec: Math.floor(CITIZEN_SESSION_TTL_MS / 1000),
+  };
+}
+
+export function extractCitizenToken(cookieHeader?: string, authHeader?: string): string | null {
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const t = authHeader.slice(7).trim();
+    if (t) return t;
+  }
+  if (cookieHeader) {
+    const parts = cookieHeader.split(';');
+    for (const part of parts) {
+      const [k, ...rest] = part.trim().split('=');
+      if (k === CITIZEN_COOKIE_NAME) {
+        const val = decodeURIComponent(rest.join('=')).trim();
+        if (val) return val;
+      }
+    }
+  }
+  return null;
+}
+
+export function verifyCitizenSession(
+  cookieHeader?: string,
+  authHeader?: string,
+): { citizenId: string; email: string; role: 'citizen' } | null {
+  const token = extractCitizenToken(cookieHeader, authHeader);
+  if (!token) return null;
+  const key = sha256Hex(token);
+  const record = citizenSessions.get(key);
+  if (!record) return null;
+  if (record.expiresAtMs <= Date.now()) {
+    citizenSessions.delete(key);
+    return null;
+  }
+  return { citizenId: record.citizenId, email: record.email, role: record.role };
+}
+
+export function revokeCitizenSession(cookieHeader?: string, authHeader?: string): void {
+  const token = extractCitizenToken(cookieHeader, authHeader);
+  if (!token) return;
+  citizenSessions.delete(sha256Hex(token));
+}

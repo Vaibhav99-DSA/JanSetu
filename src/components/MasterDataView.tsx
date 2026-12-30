@@ -1,7 +1,18 @@
 import { Download, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { Department, GrievanceCategory, HistoricalGrievance } from '../core/types';
-import { apiUrl, downloadProtectedDataset, fetchHistoryPage } from '../utils/api';
+import type {
+  Department,
+  GrievanceCategory,
+  HistoricalGrievance,
+  PolicyVersionRecord,
+} from '../core/types';
+import {
+  apiUrl,
+  applyPolicyUpdate,
+  downloadProtectedDataset,
+  fetchHistoryPage,
+  fetchPolicyHistory,
+} from '../utils/api';
 
 interface MasterDataViewProps {
   categories: GrievanceCategory[];
@@ -10,7 +21,7 @@ interface MasterDataViewProps {
   totalHistory: number;
 }
 
-type DataTab = 'categories' | 'departments' | 'history' | 'phases';
+type DataTab = 'categories' | 'departments' | 'history' | 'policies' | 'phases';
 
 const BUILD_PHASES = [
   {
@@ -63,6 +74,71 @@ export function MasterDataView({
   const [historyTotal, setHistoryTotal] = useState(totalHistory);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const [policyHistory, setPolicyHistory] = useState<PolicyVersionRecord[]>([]);
+  const [activePolicy, setActivePolicy] = useState<PolicyVersionRecord | null>(null);
+  const [policyJson, setPolicyJson] = useState<string>(
+    JSON.stringify(
+      {
+        version: 2,
+        label: 'V2 — Faster Water SLA & Dept Override',
+        summary: 'Reduce Water Supply SLA to 2 days and route CAT-01 to DEPT-01.',
+        idempotency_key: 'policy-v2-water-sla',
+        category_overrides: [{ category_id: 'CAT-01', department_id: 'DEPT-01', sla_days: 2 }],
+        required_fields: [],
+      },
+      null,
+      2,
+    ),
+  );
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [policyMessage, setPolicyMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (tab !== 'policies') return;
+    let cancelled = false;
+    void fetchPolicyHistory()
+      .then((res) => {
+        if (!cancelled) {
+          setActivePolicy(res.active);
+          setPolicyHistory(res.history);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPolicyMessage({
+            kind: 'err',
+            text: err instanceof Error ? err.message : 'Unable to load policy history.',
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
+
+  const handleApplyPolicy = async () => {
+    setPolicyBusy(true);
+    setPolicyMessage(null);
+    try {
+      const parsed = JSON.parse(policyJson);
+      const res = await applyPolicyUpdate(parsed);
+      setActivePolicy(res.policy);
+      setPolicyHistory(res.history);
+      setPolicyMessage({
+        kind: 'ok',
+        text: res.idempotent
+          ? `Idempotent replay: Policy V${res.policy.version} was already active (0 duplicate work orders).`
+          : `Policy V${res.policy.version} activated! Recalculated SLA on ${res.recalculated_tickets} open ticket(s).`,
+      });
+    } catch (err) {
+      setPolicyMessage({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Failed to apply policy update.',
+      });
+    } finally {
+      setPolicyBusy(false);
+    }
+  };
 
   const handleDownloadHistory = async () => {
     setDownloadError('');
@@ -170,6 +246,7 @@ export function MasterDataView({
               { id: 'categories', label: `Categories (${categories.length})` },
               { id: 'departments', label: `Departments (${departments.length})` },
               { id: 'history', label: `History (${totalHistory})` },
+              { id: 'policies', label: 'Live Policies' },
               { id: 'phases', label: '7-Phase Plan' },
             ] as Array<{ id: DataTab; label: string }>
           ).map((item) => (
@@ -193,7 +270,7 @@ export function MasterDataView({
           ))}
         </div>
 
-        {tab !== 'phases' && (
+        {tab !== 'phases' && tab !== 'policies' && (
           <div className="flex flex-wrap items-center gap-2">
             {(tab === 'departments' || tab === 'history') && (
               <select
@@ -363,6 +440,75 @@ export function MasterDataView({
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'policies' && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">Apply Live Policy Update (V2 / V3 / V4)</h2>
+                <p className="text-xs text-slate-600">
+                  Active Version: <span className="font-mono font-semibold text-blue-900">V{activePolicy?.version ?? 1}</span>{' '}
+                  ({activePolicy?.label ?? 'Baseline'})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleApplyPolicy()}
+                disabled={policyBusy}
+                className="rounded-lg bg-blue-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+              >
+                {policyBusy ? 'Applying...' : 'Apply Policy'}
+              </button>
+            </div>
+            <textarea
+              value={policyJson}
+              onChange={(e) => setPolicyJson(e.target.value)}
+              rows={12}
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-800"
+              aria-label="Policy JSON payload"
+            />
+            {policyMessage && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  policyMessage.kind === 'ok'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                }`}
+              >
+                {policyMessage.text}
+              </div>
+            )}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900">Policy Version History</h2>
+            <div className="space-y-2 max-h-96 overflow-y-auto">
+              {policyHistory.map((pv) => (
+                <div key={pv.version} className="rounded-lg border border-slate-200 p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-semibold text-slate-900">
+                      V{pv.version} — {pv.label}
+                    </span>
+                    <span
+                      className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                        pv.status === 'active'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {pv.status}
+                    </span>
+                  </div>
+                  <p className="text-slate-600">{pv.summary}</p>
+                  <div className="text-[11px] text-slate-500">
+                    Applied by {pv.applied_by} • Affected open tickets: {pv.affected_tickets_count}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

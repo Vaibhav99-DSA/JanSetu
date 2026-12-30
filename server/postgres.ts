@@ -1,9 +1,18 @@
 import { Pool, type PoolConfig } from 'pg';
 import type {
   AuditLogEntry,
+  CitizenAccount,
+  CitizenDraftRecord,
+  CitizenNotification,
+  EscalationEvent,
+  EvidenceItem,
+  GrievanceTask,
+  HotspotReviewRecord,
   IncidentGroup,
   NotificationEvent,
   PipelineTrace,
+  PolicyVersionRecord,
+  TaskHandoff,
   Ticket,
   WebhookEvent,
 } from '../src/core/types';
@@ -20,6 +29,15 @@ export interface DatabaseState {
   webhooks: WebhookEvent[];
   notifications: NotificationEvent[];
   officer_auth?: OfficerCredentialRecord | null;
+  policy_versions?: PolicyVersionRecord[];
+  citizens?: CitizenAccount[];
+  citizen_notifications?: CitizenNotification[];
+  escalation_events?: EscalationEvent[];
+  grievance_tasks?: GrievanceTask[];
+  task_handoffs?: TaskHandoff[];
+  evidence_items?: EvidenceItem[];
+  citizen_drafts?: CitizenDraftRecord[];
+  hotspot_reviews?: HotspotReviewRecord[];
 }
 
 function resolveSslConfig(connectionString: string): PoolConfig['ssl'] {
@@ -127,8 +145,104 @@ export class PostgresDatabase {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS policy_versions (
+        version INTEGER PRIMARY KEY,
+        status TEXT NOT NULL,
+        idempotency_key TEXT UNIQUE NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS citizens (
+        citizen_id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        mobile TEXT UNIQUE NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS citizen_notifications (
+        notification_id TEXT PRIMARY KEY,
+        citizen_id TEXT NOT NULL,
+        ticket_ref TEXT NOT NULL,
+        event_key TEXT UNIQUE NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_citizen_notif_cid ON citizen_notifications (citizen_id);
+
+      CREATE TABLE IF NOT EXISTS escalation_events (
+        event_id TEXT PRIMARY KEY,
+        ticket_ref TEXT NOT NULL,
+        trigger_key TEXT UNIQUE NOT NULL,
+        from_tier INTEGER NOT NULL,
+        to_tier INTEGER NOT NULL,
+        new_owner TEXT NOT NULL,
+        new_deadline_at TIMESTAMPTZ NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_escalation_ticket_ref ON escalation_events (ticket_ref);
+
+      CREATE TABLE IF NOT EXISTS grievance_tasks (
+        task_id TEXT PRIMARY KEY,
+        ticket_ref TEXT NOT NULL,
+        department_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        depends_on_task_id TEXT,
+        loop_detected BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tasks_ticket_ref ON grievance_tasks (ticket_ref);
+
+      CREATE TABLE IF NOT EXISTS task_handoffs (
+        handoff_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        ticket_ref TEXT NOT NULL,
+        from_dept TEXT NOT NULL,
+        to_dept TEXT NOT NULL,
+        blocked BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_handoffs_task_id ON task_handoffs (task_id);
+
+      CREATE TABLE IF NOT EXISTS evidence_items (
+        evidence_id TEXT PRIMARY KEY,
+        ticket_ref TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        assessment TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_evidence_ticket_ref ON evidence_items (ticket_ref);
+      CREATE INDEX IF NOT EXISTS idx_evidence_sha256 ON evidence_items (sha256);
+
+      CREATE TABLE IF NOT EXISTS citizen_drafts (
+        draft_id TEXT PRIMARY KEY,
+        citizen_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_citizen_drafts_cid ON citizen_drafts (citizen_id);
+
+      CREATE TABLE IF NOT EXISTS hotspot_reviews (
+        hotspot_id TEXT PRIMARY KEY,
+        decision TEXT NOT NULL,
+        reviewed_by TEXT NOT NULL,
+        reviewed_at TIMESTAMPTZ NOT NULL,
+        data JSONB NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets (status);
       CREATE INDEX IF NOT EXISTS idx_tickets_taluka ON tickets (taluka);
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_idempotency_key ON tickets (idempotency_key) WHERE idempotency_key IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_audit_logs_ticket_ref ON audit_logs (ticket_ref);
       CREATE INDEX IF NOT EXISTS idx_traces_ticket_ref ON traces (ticket_ref);
       CREATE INDEX IF NOT EXISTS idx_notifications_ticket_ref ON notifications (ticket_ref);
@@ -147,7 +261,7 @@ export class PostgresDatabase {
       return null;
     }
 
-    const [groupsRes, auditsRes, tracesRes, webhooksRes, notificationsRes, authRes] = await Promise.all([
+    const [groupsRes, auditsRes, tracesRes, webhooksRes, notificationsRes, authRes, policyRes, citizensRes, citizenNotifsRes, escalationsRes, tasksRes, handoffsRes, evidenceRes, draftsRes, hotspotReviewsRes] = await Promise.all([
       this.pool.query<{ data: IncidentGroup }>(
         'SELECT data FROM incident_groups ORDER BY updated_at DESC',
       ),
@@ -165,6 +279,33 @@ export class PostgresDatabase {
       ),
       this.pool.query<{ email: string; password_hash: string; created_at: string }>(
         'SELECT email, password_hash, created_at FROM officer_auth WHERE id = 1',
+      ),
+      this.pool.query<{ data: PolicyVersionRecord }>(
+        'SELECT data FROM policy_versions ORDER BY version ASC',
+      ),
+      this.pool.query<{ data: CitizenAccount }>(
+        'SELECT data FROM citizens ORDER BY created_at DESC',
+      ),
+      this.pool.query<{ data: CitizenNotification }>(
+        'SELECT data FROM citizen_notifications ORDER BY created_at DESC',
+      ),
+      this.pool.query<{ data: EscalationEvent }>(
+        'SELECT data FROM escalation_events ORDER BY created_at DESC',
+      ),
+      this.pool.query<{ data: GrievanceTask }>(
+        'SELECT data FROM grievance_tasks ORDER BY created_at ASC',
+      ),
+      this.pool.query<{ data: TaskHandoff }>(
+        'SELECT data FROM task_handoffs ORDER BY created_at ASC',
+      ),
+      this.pool.query<{ data: EvidenceItem }>(
+        'SELECT data FROM evidence_items ORDER BY created_at ASC',
+      ),
+      this.pool.query<{ data: CitizenDraftRecord }>(
+        'SELECT data FROM citizen_drafts ORDER BY updated_at DESC',
+      ),
+      this.pool.query<{ data: HotspotReviewRecord }>(
+        'SELECT data FROM hotspot_reviews ORDER BY reviewed_at DESC',
       ),
     ]);
 
@@ -185,6 +326,15 @@ export class PostgresDatabase {
             created_at: new Date(authRow.created_at).toISOString(),
           }
         : null,
+      policy_versions: policyRes.rows.map((r) => r.data),
+      citizens: citizensRes.rows.map((r) => r.data),
+      citizen_notifications: citizenNotifsRes.rows.map((r) => r.data),
+      escalation_events: escalationsRes.rows.map((r) => r.data),
+      grievance_tasks: tasksRes.rows.map((r) => r.data),
+      task_handoffs: handoffsRes.rows.map((r) => r.data),
+      evidence_items: evidenceRes.rows.map((r) => r.data),
+      citizen_drafts: draftsRes.rows.map((r) => r.data),
+      hotspot_reviews: hotspotReviewsRes.rows.map((r) => r.data),
     };
   }
 
@@ -255,6 +405,62 @@ export class PostgresDatabase {
             safeIso(state.officer_auth.created_at),
           ],
         );
+      }
+
+      if (state.policy_versions && state.policy_versions.length > 0) {
+        for (const pv of state.policy_versions) {
+          await client.query(
+            `INSERT INTO policy_versions (version, status, idempotency_key, applied_at, data)
+             VALUES ($1, $2, $3, $4, $5::jsonb)
+             ON CONFLICT (version) DO UPDATE SET
+               status = EXCLUDED.status,
+               idempotency_key = EXCLUDED.idempotency_key,
+               applied_at = EXCLUDED.applied_at,
+               data = EXCLUDED.data`,
+            [pv.version, pv.status, pv.idempotency_key, safeIso(pv.applied_at), JSON.stringify(pv)],
+          );
+        }
+      }
+
+      if (state.hotspot_reviews && state.hotspot_reviews.length > 0) {
+        for (const hr of state.hotspot_reviews) {
+          await client.query(
+            `INSERT INTO hotspot_reviews (hotspot_id, decision, reviewed_by, reviewed_at, data)
+             VALUES ($1, $2, $3, $4, $5::jsonb)
+             ON CONFLICT (hotspot_id) DO UPDATE SET
+               decision = EXCLUDED.decision,
+               reviewed_by = EXCLUDED.reviewed_by,
+               reviewed_at = EXCLUDED.reviewed_at,
+               data = EXCLUDED.data`,
+            [hr.hotspot_id, hr.decision, hr.reviewed_by, safeIso(hr.reviewed_at), JSON.stringify(hr)],
+          );
+        }
+      }
+
+      if (state.citizens && state.citizens.length > 0) {
+        for (const c of state.citizens) {
+          await client.query(
+            `INSERT INTO citizens (citizen_id, email, mobile, created_at, data)
+             VALUES ($1, $2, $3, $4, $5::jsonb)
+             ON CONFLICT (citizen_id) DO UPDATE SET
+               email = EXCLUDED.email,
+               mobile = EXCLUDED.mobile,
+               data = EXCLUDED.data`,
+            [c.citizen_id, c.email, c.mobile, safeIso(c.created_at), JSON.stringify(c)],
+          );
+        }
+      }
+
+      if (state.citizen_notifications && state.citizen_notifications.length > 0) {
+        for (const n of state.citizen_notifications) {
+          await client.query(
+            `INSERT INTO citizen_notifications (notification_id, citizen_id, ticket_ref, event_key, created_at, data)
+             VALUES ($1, $2, $3, $4, $5::jsonb)
+             ON CONFLICT (notification_id) DO UPDATE SET
+               data = EXCLUDED.data`,
+            [n.notification_id, n.citizen_id, n.ticket_ref, n.event_key, safeIso(n.created_at), JSON.stringify(n)],
+          );
+        }
       }
 
       const ticketSet = new Set(delta.ticketRefs ?? []);
