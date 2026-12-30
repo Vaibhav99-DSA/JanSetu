@@ -10,7 +10,8 @@ JanSetu AI adds a floating, multilingual text and turn-based voice assistant to 
 - Spoken replies generated from the same text that appears in the chat.
 - In-memory browser session history only. No chatbot message or recording is written to the database.
 - Context uses public departments, categories, active policy summary, and only records permitted by the authenticated server session.
-- The assistant is read-only and treats messages as untrusted input.
+- Users can prepare an anonymous complaint from a chat message, review or update the draft, and explicitly confirm registration. The chatbot shows the real registration reference and private tracking code returned by the existing grievance API.
+- The assistant never files a complaint without the user's explicit confirmation and treats messages as untrusted input.
 
 ## Files
 

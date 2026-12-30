@@ -6,9 +6,11 @@
 
 The conversation is held in React state. Requests carry at most the last 12 turns. Clearing the conversation resets that state; reloading the page removes it. Audio is kept in memory as base64 only while the widget is mounted.
 
+Each user message has a **Review as complaint** action. It uses the existing intake-draft API, shows the extracted category, area, and description, accepts corrections, and submits only after the citizen confirms anonymous registration. The receipt and private tracking code are shown in the chat for the current browser session.
+
 ## Backend
 
-`server.ts` provides two POST routes. `resolveChatIdentity()` verifies the existing officer bearer token and citizen session cookie on the server. Frontend role values are never accepted.
+`server.ts` provides text chat, recorded voice, and Live credential POST routes. `resolveChatIdentity()` verifies the existing officer bearer token and citizen session cookie on the server. Frontend role values are never accepted.
 
 `contextProvider.ts` depends on the `ChatContextSource` interface rather than the concrete store. `jansetuContextAdapter.ts` connects that reusable boundary to the existing store's active categories, departments, policy summary, and complaint read methods. Citizen requests receive only their own ticket summaries. Officer requests receive a minimal complaint summary only when the message contains a matching tracking reference. Anonymous requests receive public platform context only. No admin role exists in the current auth implementation.
 
@@ -24,7 +26,7 @@ Live voice uses `POST /api/ai/live-token`. The backend determines the session ro
 - Gemini requests have a 25-second timeout.
 - Conversation text and recordings are not stored in the database.
 - Context omits citizen identity and raw complaint narratives.
-- The model cannot call tools or mutate complaint records.
+- The model cannot call tools or mutate complaint records. Complaint submission is a separate UI action that uses the existing anonymous submission route after user confirmation.
 
 ## Reuse interface
 

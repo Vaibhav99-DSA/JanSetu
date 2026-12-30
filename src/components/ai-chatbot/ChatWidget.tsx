@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Bot,
   ChevronDown,
+  ClipboardPlus,
   CircleStop,
   Headphones,
   LoaderCircle,
@@ -18,6 +19,8 @@ import {
 } from 'lucide-react';
 import { sendChatText, sendChatVoice, type ChatTurn } from './api';
 import { useGeminiLive } from './useGeminiLive';
+import type { DraftComplaint } from '../../core/types';
+import { confirmAnonymousGrievanceDraft, submitIntakeDraft } from '../../utils/api';
 
 interface DisplayMessage extends ChatTurn {
   id: string;
@@ -26,12 +29,29 @@ interface DisplayMessage extends ChatTurn {
   audioMimeType?: string;
 }
 
+interface ComplaintRegistration {
+  sourceMessageId: string;
+  sourceText: string;
+  draft: DraftComplaint | null;
+  additionalDetails: string;
+  working: 'prepare' | 'update' | 'submit' | null;
+  error: string;
+  receipt?: { reference: string; trackingCode: string };
+}
+
 const MAX_RECORDING_SECONDS = 60;
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+function newComplaintIdempotencyKey(): string {
+  const suffix = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2, 14);
+  return `CHAT-${Date.now().toString(36)}-${suffix}`;
+}
+
 const welcomeMessage = (): DisplayMessage => ({
   id: 'welcome',
   role: 'assistant',
-  text: 'Namaste! I’m JanSetu AI. I can help with the JanSetu platform, grievance categories, departments, and your authorised complaint information. You can type or send a voice message.',
+  text: 'Namaste! I’m JanSetu AI. I can help with JanSetu and your authorised complaint information. After describing a civic issue, choose “Review as complaint” to prepare and confirm a registration.',
   at: new Date(),
 });
 
@@ -70,6 +90,7 @@ export function ChatWidget() {
   const [error, setError] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [audioPaused, setAudioPaused] = useState(false);
+  const [complaintRegistration, setComplaintRegistration] = useState<ComplaintRegistration | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef(messages);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -149,6 +170,74 @@ export function ChatWidget() {
   const history = (): ChatTurn[] => messagesRef.current
     .filter((message) => message.id !== 'welcome')
     .map(({ role, text: messageText }) => ({ role, text: messageText }));
+
+  const prepareComplaint = async (message: DisplayMessage) => {
+    if (busy || complaintRegistration?.working) return;
+    setComplaintRegistration({
+      sourceMessageId: message.id,
+      sourceText: message.text,
+      draft: null,
+      additionalDetails: '',
+      working: 'prepare',
+      error: '',
+    });
+    try {
+      const result = await submitIntakeDraft({ text: message.text });
+      setComplaintRegistration((current) => current?.sourceMessageId === message.id
+        ? { ...current, draft: { ...result.draft, idempotency_key: newComplaintIdempotencyKey() }, working: null }
+        : current);
+    } catch (err) {
+      setComplaintRegistration((current) => current?.sourceMessageId === message.id
+        ? { ...current, working: null, error: err instanceof Error ? err.message : 'Could not prepare this complaint.' }
+        : current);
+    }
+  };
+
+  const updateComplaintDraft = async () => {
+    if (!complaintRegistration || complaintRegistration.working) return;
+    const source = complaintRegistration.sourceText.trim();
+    const details = complaintRegistration.additionalDetails.trim();
+    if (!details) {
+      setComplaintRegistration((current) => current ? { ...current, error: 'Add a correction or missing detail first.' } : current);
+      return;
+    }
+    setComplaintRegistration((current) => current ? { ...current, working: 'update', error: '' } : current);
+    try {
+      const result = await submitIntakeDraft({ text: `${source}\nAdditional details: ${details}` });
+      setComplaintRegistration((current) => current ? {
+        ...current,
+        draft: { ...result.draft, idempotency_key: newComplaintIdempotencyKey() },
+        working: null,
+        error: '',
+      } : current);
+    } catch (err) {
+      setComplaintRegistration((current) => current ? {
+        ...current,
+        working: null,
+        error: err instanceof Error ? err.message : 'Could not update the complaint details.',
+      } : current);
+    }
+  };
+
+  const submitComplaintRegistration = async () => {
+    if (!complaintRegistration?.draft || complaintRegistration.working) return;
+    setComplaintRegistration((current) => current ? { ...current, working: 'submit', error: '' } : current);
+    try {
+      const result = await confirmAnonymousGrievanceDraft(complaintRegistration.draft);
+      setComplaintRegistration((current) => current ? {
+        ...current,
+        working: null,
+        error: '',
+        receipt: { reference: result.ticket.ref_number, trackingCode: result.tracking_code },
+      } : current);
+    } catch (err) {
+      setComplaintRegistration((current) => current ? {
+        ...current,
+        working: null,
+        error: err instanceof Error ? err.message : 'The complaint could not be registered. Review the details and try again.',
+      } : current);
+    }
+  };
 
   const submitText = async (value: string) => {
     const clean = value.trim();
@@ -273,6 +362,7 @@ export function ChatWidget() {
     live.stop();
     stopPlayback();
     setMessages([welcomeMessage()]);
+    setComplaintRegistration(null);
     setError('');
   };
 
@@ -355,10 +445,68 @@ export function ChatWidget() {
                         </div>
                       )}
                     </div>
+                    {!isAssistant && message.id !== 'welcome' && message.text.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => void prepareComplaint(message)}
+                        disabled={busy || Boolean(complaintRegistration?.working)}
+                        className="mt-2 inline-flex items-center gap-1 rounded-md border border-white/30 px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/10 disabled:opacity-50"
+                      >
+                        <ClipboardPlus size={12} />
+                        Review as complaint
+                      </button>
+                    )}
                   </div>
                 </article>
               );
             })}
+            {complaintRegistration && (
+              <article className="flex justify-start">
+                <div className="w-full max-w-[94%] rounded-xl border border-blue-200 bg-white p-3 text-slate-800 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-[#17365D]">Complaint registration</p>
+                      <p className="mt-1 text-[10px] leading-relaxed text-slate-600">Review the details. Nothing is filed until you confirm anonymous registration.</p>
+                    </div>
+                    {!complaintRegistration.working && !complaintRegistration.receipt && (
+                      <button type="button" onClick={() => setComplaintRegistration(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Cancel complaint registration"><X size={14} /></button>
+                    )}
+                  </div>
+                  {complaintRegistration.working === 'prepare' && <p className="mt-3 flex items-center gap-2 text-xs text-slate-600"><LoaderCircle size={14} className="animate-spin" />Preparing a complaint draft…</p>}
+                  {complaintRegistration.working === 'update' && <p className="mt-3 flex items-center gap-2 text-xs text-slate-600"><LoaderCircle size={14} className="animate-spin" />Updating the complaint draft…</p>}
+                  {complaintRegistration.working === 'submit' && <p className="mt-3 flex items-center gap-2 text-xs text-slate-600"><LoaderCircle size={14} className="animate-spin" />Registering your complaint…</p>}
+                  {complaintRegistration.draft && !complaintRegistration.receipt && complaintRegistration.working !== 'submit' && (
+                    <div className="mt-3 space-y-2.5">
+                      <div className="rounded-lg bg-slate-50 p-2.5 text-[11px]">
+                        <p><span className="font-semibold">Category:</span> {complaintRegistration.draft.category_name}{complaintRegistration.draft.subcategory ? ` · ${complaintRegistration.draft.subcategory}` : ''}</p>
+                        <p className="mt-1"><span className="font-semibold">Area:</span> {complaintRegistration.draft.taluka || 'Needs confirmation'} · {complaintRegistration.draft.locality || 'Not specified'}</p>
+                        <p className="mt-1"><span className="font-semibold">Description:</span> {complaintRegistration.draft.description}</p>
+                        {complaintRegistration.draft.missing_details.length > 0 && <p className="mt-1 text-amber-800"><span className="font-semibold">Still needed:</span> {complaintRegistration.draft.missing_details.join(', ')}</p>}
+                        {complaintRegistration.draft.follow_up_question && <p className="mt-1 text-amber-800">{complaintRegistration.draft.follow_up_question}</p>}
+                      </div>
+                      <label className="block text-[10px] font-medium text-slate-600">
+                        Correct or add details (optional)
+                        <textarea value={complaintRegistration.additionalDetails} onChange={(event) => setComplaintRegistration((current) => current ? { ...current, additionalDetails: event.target.value, error: '' } : current)} maxLength={1200} rows={2} placeholder="For example, the exact ward, landmark, or pole number" className="mt-1 w-full resize-y rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] outline-none focus:border-blue-700" />
+                      </label>
+                      {complaintRegistration.error && <p className="text-[10px] text-red-700" role="alert">{complaintRegistration.error}</p>}
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button type="button" onClick={() => void updateComplaintDraft()} disabled={!complaintRegistration.additionalDetails.trim()} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Update draft</button>
+                        <button type="button" onClick={() => void submitComplaintRegistration()} className="rounded-lg bg-[#17365D] px-2.5 py-1.5 text-[10px] font-semibold text-white hover:bg-blue-900">Confirm anonymous registration</button>
+                      </div>
+                    </div>
+                  )}
+                  {complaintRegistration.receipt && (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-950">
+                      <p className="font-bold">Complaint registered successfully.</p>
+                      <p className="mt-2"><span className="font-semibold">Registration ID:</span> <span className="font-mono">{complaintRegistration.receipt.reference}</span></p>
+                      <p className="mt-1"><span className="font-semibold">Private tracking ID:</span> <span className="font-mono font-bold">{complaintRegistration.receipt.trackingCode}</span></p>
+                      <p className="mt-2">Save the tracking ID now. It is needed to view or update this anonymous complaint and will not be shown again after this chat is cleared or reloaded.</p>
+                    </div>
+                  )}
+                  {!complaintRegistration.draft && complaintRegistration.error && <p className="mt-3 text-[10px] text-red-700" role="alert">{complaintRegistration.error}</p>}
+                </div>
+              </article>
+            )}
             {(busy || live.status === 'connecting') && <div className="flex justify-start"><div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-500"><LoaderCircle size={14} className="animate-spin" />{live.status === 'connecting' ? 'Connecting live voice…' : recordingSeconds ? 'Transcribing your voice…' : 'JanSetu AI is thinking…'}</div></div>}
             <div ref={messagesEndRef} />
           </div>
