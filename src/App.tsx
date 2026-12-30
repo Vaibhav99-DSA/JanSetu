@@ -9,6 +9,9 @@ import { CitizenBridgeIllustration } from './components/CitizenBridgeIllustratio
 import { useCallback, useEffect, useState } from 'react';
 import { CitizenPortal } from './components/CitizenPortal';
 import { IncidentGroupsView } from './components/IncidentGroupsView';
+import { CentralAdminDashboard } from './components/CentralAdminDashboard';
+import { DepartmentManagementView } from './components/DepartmentManagementView';
+import { GrievanceMapView } from './components/GrievanceMapView';
 import { MasterDataView } from './components/MasterDataView';
 import { OfficerLoginPanel } from './components/OfficerLoginPanel';
 import { OfficerQueue } from './components/OfficerQueue';
@@ -31,7 +34,7 @@ import {
   setOfficerToken,
 } from './utils/api';
 
-const PROTECTED_TABS = new Set<WorkspaceTab>(['officer', 'incidents', 'traces', 'data']);
+const PROTECTED_TABS = new Set<WorkspaceTab>(['central', 'officer', 'map', 'departments', 'incidents', 'traces', 'data']);
 
 export default function App() {
   const [bootstrap, setBootstrap] = useState<PublicBootstrapPayload | null>(null);
@@ -202,7 +205,10 @@ export default function App() {
 
   const tabTitles: Record<WorkspaceTab, string> = {
     citizen: t.navCitizen,
+    central: 'Central Admin Dashboard',
     officer: t.navOfficer,
+    map: 'Grievance Map',
+    departments: 'Departments & Officers',
     incidents: t.navIncidents,
     traces: t.navTraces,
     data: t.navData,
@@ -508,6 +514,24 @@ export default function App() {
                       onRefreshState={loadOfficerState}
                       onOpenTrace={handleOpenTrace}
                     />
+                  )}
+
+                  {activeTab === 'central' && (
+                    <CentralAdminDashboard
+                      tickets={appState.tickets}
+                      departments={appState.departments}
+                      metrics={appState.metrics}
+                      onOpenDepartments={() => setActiveTab('departments')}
+                      onOpenQueue={() => setActiveTab('officer')}
+                    />
+                  )}
+
+                  {activeTab === 'map' && (
+                    <GrievanceMapView tickets={appState.tickets} incidentGroups={appState.incident_groups} />
+                  )}
+
+                  {activeTab === 'departments' && (
+                    <DepartmentManagementView departments={appState.departments} />
                   )}
 
                   {activeTab === 'incidents' && (
