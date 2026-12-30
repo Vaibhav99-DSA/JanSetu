@@ -12,9 +12,13 @@ test('Extension 05 Phase 2: exponential backoff increases and caps at maxMs', ()
 });
 
 test('Extension 05: idempotency_key format and uniqueness', () => {
-  const key1 = `IDEM-${Date.now().toString(36).toUpperCase()}-ABC123`;
-  const key2 = `IDEM-${Date.now().toString(36).toUpperCase()}-ABC123`;
+  const ts = Date.now().toString(36).toUpperCase();
+  const key1 = `IDEM-${ts}-ABC123`;
+  const key2 = `IDEM-${ts}-ABC123`;
+  const key3 = `IDEM-${ts}-DEF456`;
   assert.equal(key1, key2);
+  assert.notEqual(key1, key3);
+  assert.match(key1, /^IDEM-[A-Z0-9]+-[A-Z0-9]+$/);
 });
 
 test('Extension 05: silence never auto-confirms resolution in state machine', () => {

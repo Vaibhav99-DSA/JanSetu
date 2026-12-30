@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Menu, ShieldCheck } from 'lucide-react';
+import { Menu } from 'lucide-react';
+import { GovLoadingScreen } from './components/GovLoadingScreen';
 import { useCallback, useEffect, useState } from 'react';
 import { CitizenPortal } from './components/CitizenPortal';
 import { IncidentGroupsView } from './components/IncidentGroupsView';
@@ -196,56 +197,7 @@ export default function App() {
   };
 
   if (loading) {
-    return (
-      <div
-        className="flex min-h-screen items-center justify-center bg-[#F6F7F9] p-6"
-        role="status"
-        aria-live="polite"
-        aria-label="Loading JanSetu"
-      >
-        <div className="w-full max-w-[560px] rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <div className="mb-[18px] flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-blue-900 text-white">
-              <ShieldCheck className="h-[18px] w-[18px]" aria-hidden="true" />
-            </span>
-            <div>
-              <h1 className="font-display text-lg font-bold leading-tight tracking-tight text-slate-900">
-                JanSetu
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Public Grievance Redressal Portal
-              </p>
-            </div>
-          </div>
-
-          <div className="mb-[18px] aspect-video w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-            <img
-              src="/src/assets/images/jansetu_preview_1798465044571.jpg"
-              alt="JanSetu civic governance bridge connecting citizens and municipal offices"
-              width={1280}
-              height={720}
-              className="h-full w-full object-cover"
-              decoding="async"
-            />
-          </div>
-
-          <div className="mb-3 h-1 w-full overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
-            <div className="h-full w-[38%] rounded-full bg-gradient-to-r from-blue-900 to-blue-500 animate-boot-slide motion-reduce:w-3/5 motion-reduce:animate-none" />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-            <strong className="font-semibold text-slate-900">
-              {elapsedSec >= 4 ? 'Waking up backend server…' : 'Loading JanSetu…'}
-            </strong>
-            <span className="text-slate-500 tabular-nums">
-              {elapsedSec >= 4
-                ? `${elapsedSec}s elapsed · Render free tier usually wakes within 30–60s.`
-                : 'First load may take a moment while the server wakes up.'}
-            </span>
-          </div>
-        </div>
-      </div>
-    );
+    return <GovLoadingScreen elapsedSec={elapsedSec} />;
   }
 
   if (loadError || !bootstrap) {
@@ -289,8 +241,41 @@ export default function App() {
         resetting={resetting}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+      <div className="flex min-w-0 flex-1 flex-col bg-[#F5F7FA] text-[#202124]">
+        {/* Top Tricolour Accent */}
+        <div className="grid h-1 w-full grid-cols-3" aria-hidden="true">
+          <div className="bg-[#FF9933]" />
+          <div className="bg-white" />
+          <div className="bg-[#138808]" />
+        </div>
+
+        {/* Top Government Information Bar */}
+        <div className="bg-[#17365D] px-4 py-1.5 text-[11px] text-white sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-4">
+              <a href="#citizen-services" className="hover:underline">Citizen Services</a>
+              <a href="#how-it-works" className="hover:underline">Help</a>
+              <a href="#portal-footer" className="hover:underline">Accessibility</a>
+              <a href="#portal-footer" className="hover:underline">Contact Us</a>
+            </div>
+            <div className="flex items-center gap-2" role="group" aria-label="Language selection">
+              {(['en', 'hi', 'mr'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  className={`px-1.5 py-0.5 text-[11px] font-medium ${
+                    lang === code ? 'bg-white text-[#17365D]' : 'text-slate-200 hover:text-white'
+                  }`}
+                >
+                  {code === 'en' ? 'English' : code === 'hi' ? 'हिन्दी' : 'मराठी'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -332,15 +317,120 @@ export default function App() {
 
         <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
           {activeTab === 'citizen' && (
-            <CitizenPortal
-              lang={lang}
-              onChangeLang={setLang}
-              categories={bootstrap.categories}
-              talukas={bootstrap.talukas}
-              demoScenarios={bootstrap.demo_scenarios}
-              activePolicy={bootstrap.active_policy}
-              onTicketSubmitted={handleTicketSubmitted}
-            />
+            <>
+              <section className="mb-6 border border-slate-200 bg-white p-6 sm:p-8" aria-labelledby="hero-heading">
+                <div className="max-w-3xl">
+                  <div className="mb-2 inline-block border-l-4 border-[#FF9933] pl-2.5 text-xs font-semibold uppercase tracking-wide text-[#17365D]">
+                    JanSetu – Citizen Grievance Redressal Platform
+                  </div>
+                  <h1 id="hero-heading" className="text-2xl font-bold tracking-tight text-[#17365D] sm:text-3xl">
+                    Your Voice. Your Rights. Our Responsibility.
+                  </h1>
+                  <p className="mt-2 text-sm text-slate-700">
+                    A transparent digital platform to submit, track and resolve civic grievances efficiently.
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('complaint-input')?.focus()}
+                      className="bg-[#17365D] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-900"
+                    >
+                      Register a Complaint
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('track-ref-input')?.focus()}
+                      className="border border-[#17365D] bg-white px-4 py-2 text-xs font-semibold text-[#17365D] hover:bg-slate-50"
+                    >
+                      Track Your Complaint
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('officer')}
+                      className="border border-[#138808] bg-white px-4 py-2 text-xs font-semibold text-[#138808] hover:bg-emerald-50"
+                    >
+                      Officer Portal
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <CitizenPortal
+                lang={lang}
+                onChangeLang={setLang}
+                categories={bootstrap.categories}
+                talukas={bootstrap.talukas}
+                demoScenarios={bootstrap.demo_scenarios}
+                activePolicy={bootstrap.active_policy}
+                onTicketSubmitted={handleTicketSubmitted}
+              />
+
+              {/* Citizen Services */}
+              <section id="citizen-services" className="mt-8 border border-slate-200 bg-white p-6">
+                <h2 className="text-base font-bold text-[#17365D]">Citizen Services</h2>
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    'Water Supply',
+                    'Electricity',
+                    'Roads and Infrastructure',
+                    'Sanitation and Waste Management',
+                    'Public Health',
+                    'Drainage',
+                    'Street Lighting',
+                    'Other Civic Issues',
+                  ].map((svc) => (
+                    <button
+                      key={svc}
+                      type="button"
+                      onClick={() => document.getElementById('complaint-input')?.focus()}
+                      className="border border-slate-200 bg-[#F5F7FA] p-3 text-left text-xs font-semibold text-[#17365D] hover:border-[#17365D] hover:bg-white"
+                    >
+                      {svc}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* How It Works */}
+              <section id="how-it-works" className="mt-6 border border-slate-200 bg-white p-6">
+                <h2 className="text-base font-bold text-[#17365D]">How It Works</h2>
+                <div className="mt-4 grid gap-3 sm:grid-cols-4">
+                  {[
+                    '1. Submit your grievance.',
+                    '2. Complaint is assigned to the concerned department.',
+                    '3. Responsible officers take action.',
+                    '4. Track resolution and provide feedback.',
+                  ].map((step) => (
+                    <div key={step} className="border-t-2 border-[#17365D] bg-[#F5F7FA] p-3 text-xs font-medium text-[#202124]">
+                      {step}
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Transparency Section (Real Platform Counts) */}
+              <section className="mt-6 border border-slate-200 bg-white p-6">
+                <h2 className="text-base font-bold text-[#17365D]">Platform Transparency</h2>
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="border border-slate-200 bg-[#F5F7FA] p-3">
+                    <div className="text-[11px] text-slate-600">Departments Connected</div>
+                    <div className="mt-1 text-lg font-bold text-[#17365D] tabular-nums">{bootstrap.departments.length}</div>
+                  </div>
+                  <div className="border border-slate-200 bg-[#F5F7FA] p-3">
+                    <div className="text-[11px] text-slate-600">Grievance Categories</div>
+                    <div className="mt-1 text-lg font-bold text-[#17365D] tabular-nums">{bootstrap.categories.length}</div>
+                  </div>
+                  <div className="border border-slate-200 bg-[#F5F7FA] p-3">
+                    <div className="text-[11px] text-slate-600">Talukas Covered</div>
+                    <div className="mt-1 text-lg font-bold text-[#17365D] tabular-nums">{bootstrap.talukas.length}</div>
+                  </div>
+                  <div className="border border-slate-200 bg-[#F5F7FA] p-3">
+                    <div className="text-[11px] text-slate-600">Active Policy Version</div>
+                    <div className="mt-1 text-lg font-bold text-[#138808] tabular-nums">V{bootstrap.active_policy?.version ?? 1}</div>
+                  </div>
+                </div>
+              </section>
+            </>
           )}
 
           {needsOfficerAuth && (
@@ -415,6 +505,25 @@ export default function App() {
             </>
           )}
         </main>
+
+        <footer id="portal-footer" className="border-t border-slate-200 bg-[#17365D] px-4 py-6 text-xs text-slate-200 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-[1280px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="font-semibold text-white">JanSetu – Citizen Grievance Redressal Platform</div>
+              <div className="mt-0.5 text-[11px] text-slate-300">
+                Civic grievance management platform · Connecting Citizens. Empowering Governance.
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-4 text-[11px]">
+              <span>About JanSetu</span>
+              <span>Citizen Charter</span>
+              <span>Help &amp; Support</span>
+              <span>Privacy Policy</span>
+              <span>Terms &amp; Conditions</span>
+              <span>Accessibility</span>
+            </div>
+          </div>
+        </footer>
       </div>
     </div>
   );
