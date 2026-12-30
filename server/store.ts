@@ -527,14 +527,31 @@ export class GrievanceStore {
   }
 
   public sanitizeTicketForOfficer(ticket: Ticket): Ticket {
-    const { citizen_access_hash: _hash, embedding: _emb, ...safe } = ticket;
-    return safe;
+    const {
+      citizen_access_hash: _hash,
+      embedding: _emb,
+      citizen_id: _cid,
+      ...safe
+    } = ticket;
+    const submissionMode =
+      ticket.submission_mode ?? (ticket.citizen_id ? 'registered' : 'anonymous');
+    const maskedId = ticket.policy_gate?.masked_citizen_id || 'CIT-PROTECTED';
+    return {
+      ...safe,
+      submission_mode: submissionMode,
+      citizen_display_name:
+        submissionMode === 'anonymous' ? 'Anonymous Citizen' : maskedId,
+      citizen_contact_masked:
+        submissionMode === 'anonymous' ? 'ANONYMOUS' : 'HIDDEN-FOR-PRIVACY',
+    };
   }
 
   public toCitizenTicketView(ticket: Ticket): CitizenTicketView {
     return {
       ref_number: ticket.ref_number,
       citizen_id: ticket.citizen_id,
+      submission_mode:
+        ticket.submission_mode ?? (ticket.citizen_id ? 'registered' : 'anonymous'),
       escalation_level: ticket.escalation_level,
       escalation_deadline_at: ticket.escalation_deadline_at,
       requires_human_intervention: ticket.requires_human_intervention,
@@ -1246,6 +1263,7 @@ export class GrievanceStore {
       customAckMessage?: string;
       deferLangfuseSync?: boolean;
       citizenId?: string;
+      submissionMode?: 'registered' | 'anonymous';
     },
   ): Promise<{ ticket: Ticket; trace: PipelineTrace; ackMessage: string; trackingCode: string }> {
     if (draft.idempotency_key) {
@@ -1262,18 +1280,29 @@ export class GrievanceStore {
       }
     }
 
-    const res = this.insertTicketFromDraftInternal(draft, {
+    const isAnonymous = options?.submissionMode === 'anonymous';
+    const effectiveCitizenId = isAnonymous ? undefined : options?.citizenId;
+    const sanitizedDraft: DraftComplaint = isAnonymous
+      ? {
+          ...draft,
+          citizen_name: undefined,
+          citizen_contact: undefined,
+        }
+      : draft;
+
+    const res = this.insertTicketFromDraftInternal(sanitizedDraft, {
       createdAtIso: new Date().toISOString(),
       elapsedHours: 0,
       embedding: options?.embedding,
       modelName: options?.modelName ?? 'gemini-3.5-flash-lite',
       customAckMessage: options?.customAckMessage,
       generateTrackingCode: true,
-      citizenId: options?.citizenId,
+      citizenId: effectiveCitizenId,
+      submissionMode: isAnonymous ? 'anonymous' : 'registered',
     });
-    if (options?.citizenId) {
+    if (effectiveCitizenId) {
       this.createCitizenNotification({
-        citizenId: options.citizenId,
+        citizenId: effectiveCitizenId,
         ticketRef: res.ticket.ref_number,
         title: `Grievance ${res.ticket.ref_number} Registered`,
         statusUpdate: res.ticket.status,
@@ -1337,8 +1366,10 @@ export class GrievanceStore {
       customAckMessage?: string;
       generateTrackingCode?: boolean;
       citizenId?: string;
+      submissionMode?: 'registered' | 'anonymous';
     },
   ): { ticket: Ticket; trace: PipelineTrace; trackingCode?: string } {
+    const isAnonymous = opts.submissionMode === 'anonymous';
     this.db.sequence += 1;
     const refNumber = `GRV-2026-${this.db.sequence}`;
     const traceId = `TRC-${Date.now().toString(36).toUpperCase()}-${this.db.sequence}`;
@@ -1365,7 +1396,7 @@ export class GrievanceStore {
         audit_id: `AUD-CAT-${Date.now().toString(36).toUpperCase()}-${this.db.sequence}`,
         ticket_ref: refNumber,
         actor: 'CITIZEN',
-        actor_name: draft.citizen_name || 'Citizen',
+        actor_name: isAnonymous ? 'Anonymous Citizen' : 'Citizen',
         model: 'citizen-override',
         confidence: 1,
         timestamp: opts.createdAtIso,
@@ -1580,7 +1611,8 @@ export class GrievanceStore {
 
     const ticket: Ticket = {
       ref_number: refNumber,
-      citizen_id: opts.citizenId,
+      citizen_id: isAnonymous ? undefined : opts.citizenId,
+      submission_mode: isAnonymous ? 'anonymous' : (opts.submissionMode ?? (opts.citizenId ? 'registered' : 'anonymous')),
       idempotency_key: draft.idempotency_key,
       created_at: opts.createdAtIso,
       updated_at: opts.createdAtIso,
@@ -1601,10 +1633,12 @@ export class GrievanceStore {
       urgency: policyGate.is_sensitive ? 'critical' : draft.urgency,
       sentiment: draft.sentiment,
       confidence: draft.confidence,
-      citizen_display_name: displayName,
-      citizen_contact_masked: policyGate.identity_hidden
-        ? 'HIDDEN-BY-POLICY'
-        : this.maskContact(draft.citizen_contact),
+      citizen_display_name: isAnonymous ? 'Anonymous Citizen' : displayName,
+      citizen_contact_masked: isAnonymous
+        ? 'ANONYMOUS'
+        : policyGate.identity_hidden
+          ? 'HIDDEN-BY-POLICY'
+          : this.maskContact(draft.citizen_contact),
       is_sensitive: policyGate.is_sensitive,
       identity_hidden: policyGate.identity_hidden,
       root_incident_id: rootIncidentId,
@@ -2463,13 +2497,27 @@ export class GrievanceStore {
   }
 
   public getAppState(): AppStatePayload {
+    const ticketsByRef = new Map(this.db.tickets.map((t) => [t.ref_number, t]));
     return {
       tickets: this.db.tickets.map((t) => this.sanitizeTicketForOfficer(t)),
       incident_groups: this.db.incident_groups,
-      audit_logs: this.db.audit_logs,
+      audit_logs: this.db.audit_logs.map((entry) => {
+        if (entry.actor !== 'CITIZEN') return entry;
+        const ticket = ticketsByRef.get(entry.ticket_ref);
+        const isAnon = ticket?.submission_mode === 'anonymous';
+        return {
+          ...entry,
+          actor_name: isAnon
+            ? 'Anonymous Citizen'
+            : ticket?.policy_gate?.masked_citizen_id || 'Citizen',
+        };
+      }),
       traces: this.db.traces,
       webhooks: this.db.webhooks,
-      notifications: this.db.notifications,
+      notifications: this.db.notifications.map((n) => ({
+        ...n,
+        recipient: n.channel === 'email' ? n.recipient : 'HIDDEN-FOR-PRIVACY',
+      })),
       categories: this.getEffectiveCategories(),
       departments: this.departments,
       talukas: TALUKAS,

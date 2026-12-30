@@ -27,6 +27,7 @@ import type {
 } from '../core/types';
 import {
   ApiError,
+  confirmAnonymousGrievanceDraft,
   confirmGrievanceDraft,
   fetchCitizenDrafts,
   fetchCitizenNotifications,
@@ -108,6 +109,7 @@ export function CitizenPortal({
   const t = UI_STRINGS[lang];
 
   const [inputText, setInputText] = useState('');
+  const [submissionMode, setSubmissionMode] = useState<'registered' | 'anonymous'>('registered');
   const [citizenName, setCitizenName] = useState('');
   const [citizenContact, setCitizenContact] = useState('');
   const [draft, setDraft] = useState<DraftComplaint | null>(null);
@@ -477,8 +479,8 @@ export function CitizenPortal({
       const res = await submitIntakeDraft({
         text: opts.text,
         preferredLanguage: opts.preferredLang ?? lang,
-        citizenName: opts.name ?? citizenName,
-        citizenContact: opts.contact ?? citizenContact,
+        citizenName: submissionMode === 'anonymous' ? undefined : (opts.name ?? citizenName),
+        citizenContact: submissionMode === 'anonymous' ? undefined : (opts.contact ?? citizenContact),
       });
 
       const preservedDescription =
@@ -701,14 +703,22 @@ export function CitizenPortal({
 
   const executeSubmitDraft = async () => {
     if (!draft || confirming) return;
+    const isAnonymous = submissionMode === 'anonymous';
     const idempotencyKey =
       draft.idempotency_key || `IDEM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const preparedDraft: DraftComplaint = {
-      ...draft,
-      idempotency_key: idempotencyKey,
-      citizen_name: citizenUser?.full_name || citizenName.trim() || draft.citizen_name || 'Citizen Applicant',
-      citizen_contact: citizenUser?.mobile || citizenContact.trim() || draft.citizen_contact || '',
-    };
+    const preparedDraft: DraftComplaint = isAnonymous
+      ? {
+          ...draft,
+          idempotency_key: idempotencyKey,
+          citizen_name: undefined,
+          citizen_contact: undefined,
+        }
+      : {
+          ...draft,
+          idempotency_key: idempotencyKey,
+          citizen_name: citizenUser?.full_name || citizenName.trim() || draft.citizen_name || 'Citizen Applicant',
+          citizen_contact: citizenUser?.mobile || citizenContact.trim() || draft.citizen_contact || '',
+        };
 
     const queueOfflineItem = async () => {
       const attachmentKeys: Record<string, string> = {};
@@ -750,6 +760,10 @@ export function CitizenPortal({
     };
 
     if (!navigator.onLine) {
+      if (isAnonymous) {
+        setErrorMsg('An internet connection is required for anonymous complaint submission. Please reconnect and try again.');
+        return;
+      }
       await queueOfflineItem();
       setDraft(null);
       setErrorMsg('You are offline. Your grievance has been queued and will auto-submit when connectivity returns.');
@@ -767,14 +781,18 @@ export function CitizenPortal({
           ([k]) => !k.startsWith('complaint_photo_'),
         ),
       );
-      const res = await confirmGrievanceDraft({
+      const draftPayload = {
         ...preparedDraft,
         extra_fields: cleanExtraFields,
-      });
+      };
+      const res = isAnonymous
+        ? await confirmAnonymousGrievanceDraft(draftPayload)
+        : await confirmGrievanceDraft(draftPayload);
       for (const [, dataUrl] of photoEntries) {
         await uploadTicketEvidence(res.ticket.ref_number, {
           phase: 'before',
           image_data_url: dataUrl,
+          tracking_code: isAnonymous ? res.tracking_code : undefined,
         }).catch(() => undefined);
       }
       setSubmittedReceipt({
@@ -791,17 +809,21 @@ export function CitizenPortal({
       setTrackError('');
       setTrackFeedback('');
       setDisputeOpen(false);
-      void loadCitizenData();
+      void (isAnonymous ? Promise.resolve() : loadCitizenData());
       onTicketSubmitted?.();
     } catch (err) {
       if (!navigator.onLine || (err instanceof TypeError && /fetch/i.test(err.message))) {
-        setOfflineOutbox((prev) =>
-          prev.some((x) => x.idempotency_key === idempotencyKey)
-            ? prev
-            : [{ idempotency_key: idempotencyKey, draft: preparedDraft, status: 'pending' }, ...prev],
-        );
-        setDraft(null);
-        setErrorMsg('Connection lost. Your grievance was saved to the offline retry queue.');
+        if (isAnonymous) {
+          setErrorMsg('Connection lost. An internet connection is required for anonymous complaint submission.');
+        } else {
+          setOfflineOutbox((prev) =>
+            prev.some((x) => x.idempotency_key === idempotencyKey)
+              ? prev
+              : [{ idempotency_key: idempotencyKey, draft: preparedDraft, status: 'pending' }, ...prev],
+          );
+          setDraft(null);
+          setErrorMsg('Connection lost. Your grievance was saved to the offline retry queue.');
+        }
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'Unable to submit complaint.');
       }
@@ -821,7 +843,7 @@ export function CitizenPortal({
       );
       return;
     }
-    if (!citizenUser) {
+    if (submissionMode === 'registered' && !citizenUser) {
       setPendingSubmitAfterAuth(true);
       setAuthModalOpen(true);
       return;
@@ -1340,6 +1362,46 @@ export function CitizenPortal({
               )}
             </div>
 
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-1.5 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Submission Mode">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={submissionMode === 'registered'}
+                onClick={() => setSubmissionMode('registered')}
+                className={`rounded-lg px-3 py-2 text-left transition ${
+                  submissionMode === 'registered'
+                    ? 'bg-white text-blue-900 shadow-sm ring-1 ring-blue-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <div className="text-xs font-semibold">Registered Citizen</div>
+                <div className="text-[11px] text-slate-500">Track history &amp; notifications</div>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={submissionMode === 'anonymous'}
+                onClick={() => {
+                  setSubmissionMode('anonymous');
+                  setCitizenName('');
+                  setCitizenContact('');
+                }}
+                className={`rounded-lg px-3 py-2 text-left transition ${
+                  submissionMode === 'anonymous'
+                    ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-300'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <div className="text-xs font-semibold">Anonymous Submission</div>
+                <div className="text-[11px] text-slate-500">No login or personal info</div>
+              </button>
+            </div>
+
+            {submissionMode === 'anonymous' ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
+                <strong>Anonymous mode:</strong> No name, mobile, email, or account is attached. After submitting, save your Reference Number and Private Tracking Code — they cannot be recovered through an account.
+              </div>
+            ) : (
             <div className="grid gap-2.5 sm:grid-cols-2">
               <div>
                 <label htmlFor="citizen-name" className="sr-only">
@@ -1368,6 +1430,7 @@ export function CitizenPortal({
                 />
               </div>
             </div>
+            )}
 
             {errorMsg && (
               <div

@@ -219,6 +219,7 @@ export interface EscalationEvent {
 export interface Ticket {
   ref_number: string;
   citizen_id?: string;
+  submission_mode?: 'registered' | 'anonymous';
   idempotency_key?: string;
   escalation_level?: 1 | 2 | 3;
   escalation_deadline_at?: string;
@@ -379,6 +380,7 @@ export interface AppStatePayload {
 export interface CitizenTicketView {
   ref_number: string;
   citizen_id?: string;
+  submission_mode?: 'registered' | 'anonymous';
   escalation_level?: 1 | 2 | 3;
   escalation_deadline_at?: string;
   requires_human_intervention?: boolean;
