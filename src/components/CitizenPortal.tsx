@@ -398,7 +398,7 @@ export function CitizenPortal({
     let cancelled = false;
     setEvidenceLoading(true);
     setEvidenceError('');
-    void fetchTicketEvidence(trackedTicket.ref_number)
+    void fetchTicketEvidence(trackedTicket.ref_number, trackedCodeVerified || undefined)
       .then((res) => {
         if (!cancelled) setTrackedEvidence(res.items ?? []);
       })
