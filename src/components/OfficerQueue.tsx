@@ -70,6 +70,7 @@ export function OfficerQueue({
   const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>([]);
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceError, setEvidenceError] = useState('');
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   const handleUpdateWorkStatus = async () => {
     if (!selectedTicket || workBusy) return;
@@ -611,7 +612,9 @@ export function OfficerQueue({
                           <img
                             src={ev.image_data_url}
                             alt={`${ev.phase} evidence`}
-                            className="h-24 w-auto rounded border border-slate-200 object-cover"
+                            onClick={() => setPreviewImageUrl(ev.image_data_url)}
+                            title="Click to enlarge"
+                            className="h-24 w-auto cursor-pointer rounded border border-slate-200 object-cover hover:opacity-90"
                           />
                           <p className="text-[11px] text-slate-600">{ev.assessment_reason}</p>
                           <div className="flex flex-wrap gap-1.5">
@@ -968,7 +971,9 @@ export function OfficerQueue({
                           <img
                             src={ev.image_data_url}
                             alt={`${ev.phase} evidence`}
-                            className="h-24 w-auto rounded border border-slate-200 object-cover"
+                            onClick={() => setPreviewImageUrl(ev.image_data_url)}
+                            title="Click to enlarge"
+                            className="h-24 w-auto cursor-pointer rounded border border-slate-200 object-cover hover:opacity-90"
                           />
                           <p className="text-[11px] text-slate-600">{ev.assessment_reason}</p>
                           <div className="flex flex-wrap gap-1.5">
@@ -1130,6 +1135,25 @@ export function OfficerQueue({
           )}
         </section>
       </div>
+      {previewImageUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4"
+          onClick={() => setPreviewImageUrl(null)}
+        >
+          <div className="max-w-3xl max-h-[90vh] rounded-xl bg-white p-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <img src={previewImageUrl} alt="Evidence full preview" className="max-h-[80vh] w-auto rounded-lg object-contain" />
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewImageUrl(null)}
+                className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-medium text-white hover:bg-slate-700"
+              >
+                Close Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

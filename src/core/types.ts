@@ -456,11 +456,12 @@ export interface PolicyVersionRecord {
   version: number;
   label: string;
   summary: string;
-  status: 'active' | 'superseded' | 'rolled_back';
+  status: 'active' | 'superseded' | 'rolled_back' | 'imported';
   applied_at: string;
   applied_by: string;
   idempotency_key: string;
   schema_config: PolicySchemaConfig;
+  snapshot?: unknown;
   affected_tickets_count: number;
 }
 

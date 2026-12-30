@@ -4,7 +4,7 @@ import zlib from 'zlib';
 import type { EvidenceAssessment, EvidenceItem, EvidencePhase } from '../src/core/types';
 import { sha256Hex } from './auth';
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export type SupportedImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
 

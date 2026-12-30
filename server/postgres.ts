@@ -455,7 +455,7 @@ export class PostgresDatabase {
         for (const n of state.citizen_notifications) {
           await client.query(
             `INSERT INTO citizen_notifications (notification_id, citizen_id, ticket_ref, event_key, created_at, data)
-             VALUES ($1, $2, $3, $4, $5::jsonb)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb)
              ON CONFLICT (notification_id) DO UPDATE SET
                data = EXCLUDED.data`,
             [n.notification_id, n.citizen_id, n.ticket_ref, n.event_key, safeIso(n.created_at), JSON.stringify(n)],

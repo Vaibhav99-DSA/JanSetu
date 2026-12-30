@@ -165,7 +165,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '12mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 const IntakeSchema = z.object({
   text: z.string().max(4000).optional(),
@@ -268,6 +268,75 @@ app.get('/api/policies/history', requireOfficerAuth, (_req, res) => {
     active: store.getActivePolicy(),
     history: store.getPolicyHistory(),
   });
+});
+
+import { validateAndBuildSnapshot, validateFieldAnswers, type PolicySnapshot } from './server/policySnapshotLoader';
+
+const ImportSnapshotSchema = z.object({
+  version: z.number().int().min(2).max(100),
+  department_csv: z.string().min(10),
+  category_csv: z.string().min(10),
+  local_rules_csv: z.string().min(10),
+  fields_csv: z.string().min(10),
+});
+
+app.post('/api/policies/import-snapshot', requireOfficerAuth, async (req, res) => {
+  const parsed = ImportSnapshotSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid policy snapshot payload.' });
+    return;
+  }
+  const result = validateAndBuildSnapshot({
+    version: parsed.data.version,
+    departmentCsv: parsed.data.department_csv,
+    categoryCsv: parsed.data.category_csv,
+    localRulesCsv: parsed.data.local_rules_csv,
+    fieldsCsv: parsed.data.fields_csv,
+  });
+  if (!result.ok) {
+    res.status(400).json({
+      error: `Validation failed in ${result.file} (row ${result.row}): ${result.error}`,
+      file: result.file,
+      row: result.row,
+    });
+    return;
+  }
+  try {
+    const imported = await store.importPolicySnapshot(
+      result.snapshot,
+      res.locals.officerEmail || 'officer',
+    );
+    res.status(imported.idempotent ? 200 : 201).json({
+      ok: true,
+      idempotent: imported.idempotent,
+      policy: imported.policy,
+      version: result.snapshot.version,
+      counts: {
+        departments: result.snapshot.departments.length,
+        categories: result.snapshot.categories.length,
+        local_rules: result.snapshot.local_rules.length,
+        fields: result.snapshot.fields.length,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to persist policy snapshot.',
+    });
+  }
+});
+
+app.post('/api/policies/:version/activate', requireOfficerAuth, async (req, res) => {
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) {
+    res.status(400).json({ error: 'Invalid policy version number.' });
+    return;
+  }
+  const result = await store.activatePolicyVersion(version, res.locals.officerEmail || 'officer');
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ ok: true, policy: result.policy, history: store.getPolicyHistory() });
 });
 
 app.post('/api/policies/apply', requireOfficerAuth, async (req, res) => {
@@ -634,6 +703,7 @@ app.post('/api/tickets/track', trackLimiter, (req, res) => {
 });
 
 app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req, res) => {
+  try {
   const parsed = ConfirmDraftSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid draft payload.', details: parsed.error.flatten() });
@@ -676,6 +746,37 @@ app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req,
         missing_field: field.key,
       });
       return;
+    }
+  }
+
+  // Validate snapshot-defined required fields (text, integer, boolean, enum) for the active policy
+  const activeSnap = activePolicy.snapshot as PolicySnapshot | undefined;
+  if (activeSnap?.categories && activeSnap?.fields) {
+    const snapCat = activeSnap.categories.find((c) => c.category_id === draft.category_id);
+    if (snapCat?.required_fields && snapCat.required_fields.length > 0) {
+      const fieldMap = new Map(activeSnap.fields.map((f) => [f.field_id, f]));
+      const coercedAnswers: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(draft.extra_fields ?? {})) {
+        const def = fieldMap.get(k);
+        if (def?.type === 'integer' && typeof v === 'string' && v.trim() !== '') {
+          const n = Number(v);
+          coercedAnswers[k] = Number.isInteger(n) ? n : v;
+        } else if (def?.type === 'boolean' && typeof v === 'string') {
+          if (v.toLowerCase() === 'true') coercedAnswers[k] = true;
+          else if (v.toLowerCase() === 'false') coercedAnswers[k] = false;
+          else coercedAnswers[k] = v;
+        } else {
+          coercedAnswers[k] = v;
+        }
+      }
+      const fieldCheck = validateFieldAnswers(snapCat.required_fields, activeSnap.fields, coercedAnswers);
+      if (!fieldCheck.ok) {
+        res.status(400).json({
+          error: `Missing or invalid required policy fields: ${fieldCheck.missingOrInvalid.join(', ')}`,
+          missing_or_invalid_fields: fieldCheck.missingOrInvalid,
+        });
+        return;
+      }
     }
   }
 
@@ -736,6 +837,13 @@ app.post('/api/tickets/confirm', requireCitizenAuth, confirmLimiter, async (req,
   }
 
   void Promise.allSettled(bgTasks);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to confirm grievance.';
+    console.error('[POST /api/tickets/confirm]', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: message });
+    }
+  }
 });
 
 app.get('/api/tickets/:ref', requireOfficerAuth, (req, res) => {
@@ -838,7 +946,7 @@ const HandoffTaskSchema = z.object({
 
 const UploadEvidenceSchema = z.object({
   phase: z.enum(['before', 'after']),
-  image_data_url: z.string().min(20).max(8_000_000),
+  image_data_url: z.string().min(20).max(15_000_000),
   tracking_code: z.string().min(4).max(64).optional(),
   exif_timestamp: z.string().max(64).optional(),
   exif_gps: z.object({ lat: z.number(), lng: z.number() }).optional(),

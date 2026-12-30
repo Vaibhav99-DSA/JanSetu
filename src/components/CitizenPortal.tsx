@@ -32,6 +32,7 @@ import {
   fetchCitizenNotifications,
   fetchCurrentCitizen,
   fetchMyCitizenTickets,
+  fetchTicketEvidence,
   logoutCitizenAccount,
   markAllCitizenNotificationsRead,
   markCitizenNotificationRead,
@@ -40,6 +41,7 @@ import {
   submitIntakeDraft,
   trackCitizenTicket,
   transcribeVoiceNote,
+  uploadTicketEvidence,
 } from '../utils/api';
 import { CitizenAuthModal } from './CitizenAuthModal';
 import { computeBackoffDelayMs, deleteAttachmentBlob, loadAttachmentBlob, saveAttachmentBlob } from '../utils/offlineStorage';
@@ -69,6 +71,7 @@ interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  onstart?: (() => void) | null;
   onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
   onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
@@ -120,6 +123,11 @@ export function CitizenPortal({
   const [descriptionDraft, setDescriptionDraft] = useState('');
   const [editingCategory, setEditingCategory] = useState(false);
   const [categoryDraftId, setCategoryDraftId] = useState('');
+  const [photoError, setPhotoError] = useState('');
+  const [trackedEvidence, setTrackedEvidence] = useState<Array<{ evidence_id: string; phase: string; image_data_url: string; assessment: string; created_at?: string }>>([]);
+  const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [evidenceError, setEvidenceError] = useState('');
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [citizenUser, setCitizenUser] = useState<PublicCitizenProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [pendingSubmitAfterAuth, setPendingSubmitAfterAuth] = useState(false);
@@ -214,20 +222,56 @@ export function CitizenPortal({
               if (blob) rehydratedExtra[fieldKey] = blob;
             }
           }
-          const res = await confirmGrievanceDraft({
-            ...item.draft,
-            extra_fields: rehydratedExtra,
-            idempotency_key: item.idempotency_key,
-          });
-          if (item.attachment_keys) {
-            for (const blobKey of Object.values(item.attachment_keys)) {
-              await deleteAttachmentBlob(blobKey);
-            }
+          const cleanExtra = Object.fromEntries(
+            Object.entries(rehydratedExtra).filter(([k]) => !k.startsWith('complaint_photo_')),
+          );
+          let targetRef = item.ref_number;
+          if (!targetRef) {
+            const res = await confirmGrievanceDraft({
+              ...item.draft,
+              extra_fields: cleanExtra,
+              idempotency_key: item.idempotency_key,
+            });
+            targetRef = res.ticket.ref_number;
+            setOfflineOutbox((prev) =>
+              prev.map((x) =>
+                x.idempotency_key === item.idempotency_key ? { ...x, ref_number: targetRef } : x,
+              ),
+            );
+          }
+          const photoEntries = Object.entries(rehydratedExtra).filter(
+            ([k, v]) =>
+              k.startsWith('complaint_photo_') &&
+              !k.endsWith('_name') &&
+              typeof v === 'string' &&
+              v.startsWith('data:image/'),
+          );
+          for (const [fieldKey, dataUrl] of photoEntries) {
+            await uploadTicketEvidence(targetRef, {
+              phase: 'before',
+              image_data_url: dataUrl,
+            });
+            const blobKey = item.attachment_keys?.[fieldKey];
+            if (blobKey) await deleteAttachmentBlob(blobKey);
+            setOfflineOutbox((prev) =>
+              prev.map((x) => {
+                if (x.idempotency_key !== item.idempotency_key) return x;
+                const nextKeys = { ...(x.attachment_keys ?? {}) };
+                delete nextKeys[fieldKey];
+                const nextExtra = { ...(x.draft.extra_fields ?? {}) };
+                delete nextExtra[fieldKey];
+                return {
+                  ...x,
+                  attachment_keys: nextKeys,
+                  draft: { ...x.draft, extra_fields: nextExtra },
+                };
+              }),
+            );
           }
           setOfflineOutbox((prev) =>
             prev.map((x) =>
               x.idempotency_key === item.idempotency_key
-                ? { ...x, status: 'submitted', ref_number: res.ticket.ref_number }
+                ? { ...x, status: 'submitted', ref_number: targetRef }
                 : x,
             ),
           );
@@ -342,6 +386,32 @@ export function CitizenPortal({
   const [trackRefInput, setTrackRefInput] = useState('');
   const [trackCodeInput, setTrackCodeInput] = useState('');
   const [trackedTicket, setTrackedTicket] = useState<CitizenTicketView | null>(null);
+
+  useEffect(() => {
+    if (!trackedTicket?.ref_number) {
+      setTrackedEvidence([]);
+      setEvidenceError('');
+      return;
+    }
+    let cancelled = false;
+    setEvidenceLoading(true);
+    setEvidenceError('');
+    void fetchTicketEvidence(trackedTicket.ref_number)
+      .then((res) => {
+        if (!cancelled) setTrackedEvidence(res.items ?? []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setEvidenceError(err instanceof Error ? err.message : 'Unable to load photographs.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEvidenceLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trackedTicket?.ref_number, trackedTicket?.status, trackedTicket?.updated_at, notifications.length]);
   const [trackedCodeVerified, setTrackedCodeVerified] = useState('');
   const [trackingBusy, setTrackingBusy] = useState(false);
   const [trackError, setTrackError] = useState('');
@@ -454,29 +524,39 @@ export function CitizenPortal({
 
         recognition.onresult = (ev) => {
           let interim = '';
-          let addedFinal = '';
-          for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+          let finalAll = '';
+          for (let i = 0; i < ev.results.length; i += 1) {
             const res = ev.results[i];
             const chunk = res[0]?.transcript ?? '';
             if (res.isFinal) {
-              addedFinal += `${chunk} `;
+              finalAll += `${chunk} `;
             } else {
               interim += chunk;
             }
           }
-          if (addedFinal) {
-            voiceFinalRef.current = `${voiceFinalRef.current}${addedFinal}`.replace(/\s+/g, ' ');
-          }
-          const combined = [voiceBaseTextRef.current, voiceFinalRef.current.trim(), interim.trim()]
+          voiceFinalRef.current = finalAll.replace(/\s+/g, ' ').trim();
+          const combined = [voiceBaseTextRef.current, voiceFinalRef.current, interim.trim()]
             .filter(Boolean)
             .join(' ');
           setInputText(combined);
+        };
+
+        recognition.onstart = () => {
+          setVoiceMode('live');
+          setRecording(true);
+          startTimer();
         };
 
         recognition.onerror = (ev) => {
           const code = ev.error ?? '';
           if (code === 'not-allowed' || code === 'service-not-allowed') {
             setErrorMsg('Microphone permission was denied. Allow access or type your complaint.');
+          } else if (code === 'network') {
+            speechRecRef.current = null;
+            stopTimer();
+            setRecording(false);
+            setVoiceMode(null);
+            void startMediaRecorderFallback();
           } else if (code !== 'no-speech' && code !== 'aborted') {
             setErrorMsg(`Voice input stopped (${code}). You can type or edit directly.`);
           }
@@ -495,9 +575,6 @@ export function CitizenPortal({
         };
 
         speechRecRef.current = recognition;
-        setVoiceMode('live');
-        setRecording(true);
-        startTimer();
         recognition.start();
         return;
       } catch {
@@ -508,6 +585,10 @@ export function CitizenPortal({
       }
     }
 
+    await startMediaRecorderFallback();
+  };
+
+  const startMediaRecorderFallback = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setErrorMsg('Voice recording is not supported in this browser. Please type your complaint.');
       return;
@@ -647,7 +728,11 @@ export function CitizenPortal({
       }
       const slimDraft = { ...preparedDraft, extra_fields: slimExtra };
       setOfflineOutbox((prev) =>
-        prev.some((x) => x.idempotency_key === idempotencyKey)
+        prev.some(
+          (x) =>
+            x.idempotency_key === idempotencyKey ||
+            (x.draft.draft_id && x.draft.draft_id === preparedDraft.draft_id && x.status !== 'submitted'),
+        )
           ? prev
           : [
               {
@@ -674,7 +759,24 @@ export function CitizenPortal({
     setConfirming(true);
     setErrorMsg('');
     try {
-      const res = await confirmGrievanceDraft(preparedDraft);
+      const photoEntries = Object.entries(preparedDraft.extra_fields ?? {}).filter(([k, v]) =>
+        k.startsWith('complaint_photo_') && !k.endsWith('_name') && typeof v === 'string' && v.startsWith('data:image/'),
+      );
+      const cleanExtraFields = Object.fromEntries(
+        Object.entries(preparedDraft.extra_fields ?? {}).filter(
+          ([k]) => !k.startsWith('complaint_photo_'),
+        ),
+      );
+      const res = await confirmGrievanceDraft({
+        ...preparedDraft,
+        extra_fields: cleanExtraFields,
+      });
+      for (const [, dataUrl] of photoEntries) {
+        await uploadTicketEvidence(res.ticket.ref_number, {
+          phase: 'before',
+          image_data_url: dataUrl,
+        }).catch(() => undefined);
+      }
       setSubmittedReceipt({
         ticket: res.ticket,
         trackingCode: res.tracking_code,
@@ -1583,6 +1685,147 @@ export function CitizenPortal({
                   )}
                 </div>
 
+                {/* Upload Complaint Photos (Optional) */}
+                <div
+                  className="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-3 space-y-2"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const files = Array.from(e.dataTransfer.files ?? []);
+                    if (files.length === 0) return;
+                    const existingKeys = Object.keys(draft.extra_fields ?? {}).filter(
+                      (k) => k.startsWith('complaint_photo_') && !k.endsWith('_name'),
+                    );
+                    if (existingKeys.length + files.length > 5) {
+                      setPhotoError('Maximum 5 photographs allowed per complaint.');
+                      return;
+                    }
+                    setPhotoError('');
+                    files.forEach((file, idx) => {
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                        setPhotoError(`Unsupported format: ${file.name}. Use JPG, PNG, or WEBP.`);
+                        return;
+                      }
+                      if (file.size > 10 * 1024 * 1024) {
+                        setPhotoError(`File too large: ${file.name} (max 10 MB).`);
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                        if (!dataUrl) return;
+                        const key = `complaint_photo_${Date.now()}_${idx}`;
+                        setDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                extra_fields: {
+                                  ...(prev.extra_fields ?? {}),
+                                  [key]: dataUrl,
+                                  [`${key}_name`]: file.name,
+                                },
+                              }
+                            : prev,
+                        );
+                      };
+                      reader.readAsDataURL(file);
+                    });
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Upload Complaint Photos (Optional) —{' '}
+                      {
+                        Object.keys(draft.extra_fields ?? {}).filter(
+                          (k) => k.startsWith('complaint_photo_') && !k.endsWith('_name'),
+                        ).length
+                      }{' '}
+                      / 5
+                    </span>
+                    <label className="cursor-pointer rounded-md bg-white border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100">
+                      Choose Photos
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const files = Array.from(e.target.files ?? []);
+                          if (files.length === 0) return;
+                          const existingKeys = Object.keys(draft.extra_fields ?? {}).filter(
+                            (k) => k.startsWith('complaint_photo_') && !k.endsWith('_name'),
+                          );
+                          if (existingKeys.length + files.length > 5) {
+                            setPhotoError('Maximum 5 photographs allowed per complaint.');
+                            return;
+                          }
+                          setPhotoError('');
+                          files.forEach((file, idx) => {
+                            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                              setPhotoError(`Unsupported format: ${file.name}. Use JPG, PNG, or WEBP.`);
+                              return;
+                            }
+                            if (file.size > 10 * 1024 * 1024) {
+                              setPhotoError(`File too large: ${file.name} (max 10 MB).`);
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                              if (!dataUrl) return;
+                              const key = `complaint_photo_${Date.now()}_${idx}`;
+                              setDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      extra_fields: {
+                                        ...(prev.extra_fields ?? {}),
+                                        [key]: dataUrl,
+                                        [`${key}_name`]: file.name,
+                                      },
+                                    }
+                                  : prev,
+                              );
+                            };
+                            reader.readAsDataURL(file);
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Drag & drop or select up to 5 JPG, PNG, or WEBP images (max 10 MB each).
+                  </p>
+                  {photoError && <div className="text-[11px] font-medium text-rose-700">{photoError}</div>}
+                  <div className="flex flex-wrap gap-2">
+                    {Object.entries(draft.extra_fields ?? {})
+                      .filter(([k, v]) => k.startsWith('complaint_photo_') && !k.endsWith('_name') && v.startsWith('data:image/'))
+                      .map(([k, v]) => (
+                        <div key={k} className="relative rounded border border-slate-200 bg-white p-1 text-[10px]">
+                          <img src={v} alt="Complaint preview" className="h-16 w-16 rounded object-cover" />
+                          <div className="truncate w-16 text-slate-600 mt-0.5">
+                            {draft.extra_fields?.[`${k}_name`] ?? 'photo'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraft((prev) => {
+                                if (!prev) return prev;
+                                const nextExtra = { ...(prev.extra_fields ?? {}) };
+                                delete nextExtra[k];
+                                delete nextExtra[`${k}_name`];
+                                return { ...prev, extra_fields: nextExtra };
+                              });
+                            }}
+                            className="mt-0.5 w-full rounded bg-rose-50 text-rose-700 hover:bg-rose-100 py-0.5 font-medium"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
                 {draft.analysis_provider && (
                   <div
                     className={`rounded-lg border px-3 py-1.5 text-[11px] flex items-center justify-between ${
@@ -1944,6 +2187,94 @@ export function CitizenPortal({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Before Work – Citizen Evidence & After Work – Officer Resolution Proof */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3 text-xs">
+                <div className="font-semibold text-slate-800">
+                  Photographic Evidence Exchange
+                </div>
+                {evidenceLoading && (
+                  <p className="text-slate-500">Loading photographs...</p>
+                )}
+                {evidenceError && (
+                  <p className="text-rose-700">{evidenceError}</p>
+                )}
+                {!evidenceLoading && !evidenceError && (
+                  <>
+                    <div>
+                      <div className="font-medium text-slate-700 mb-1.5">
+                        Before Work – Citizen Evidence ({trackedEvidence.filter((e) => e.phase === 'before').length})
+                      </div>
+                      {trackedEvidence.filter((e) => e.phase === 'before').length === 0 ? (
+                        <p className="text-slate-500">No citizen photographs attached.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {trackedEvidence
+                            .filter((e) => e.phase === 'before')
+                            .map((ev) => (
+                              <button
+                                key={ev.evidence_id}
+                                type="button"
+                                onClick={() => setPreviewImageUrl(ev.image_data_url)}
+                                className="rounded border border-slate-200 bg-white p-1 hover:border-blue-400 text-left"
+                              >
+                                <img src={ev.image_data_url} alt="Citizen before evidence" className="h-20 w-20 rounded object-cover" />
+                                <div className="text-[10px] font-mono text-slate-500 mt-0.5">Click to enlarge</div>
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="border-t border-slate-200 pt-2">
+                      <div className="font-medium text-slate-700 mb-1.5">
+                        Officer Resolution Proof – After Work ({trackedEvidence.filter((e) => e.phase === 'after').length})
+                      </div>
+                      {trackedEvidence.filter((e) => e.phase === 'after').length === 0 ? (
+                        <p className="text-slate-500">
+                          {trackedTicket.status === 'resolved' || trackedTicket.status === 'auto_resolved'
+                            ? 'Resolved without after-work photographs.'
+                            : 'Pending officer resolution proof.'}
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {trackedEvidence
+                            .filter((e) => e.phase === 'after')
+                            .map((ev) => (
+                              <button
+                                key={ev.evidence_id}
+                                type="button"
+                                onClick={() => setPreviewImageUrl(ev.image_data_url)}
+                                className="rounded border border-emerald-200 bg-white p-1 hover:border-emerald-500 text-left"
+                              >
+                                <img src={ev.image_data_url} alt="Officer resolution proof" className="h-20 w-20 rounded object-cover" />
+                                <div className="text-[10px] font-mono text-emerald-700 mt-0.5">Click to enlarge</div>
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {previewImageUrl && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+                  onClick={() => setPreviewImageUrl(null)}
+                >
+                  <div className="relative max-h-[90vh] max-w-[90vw] rounded-lg bg-white p-2" onClick={(e) => e.stopPropagation()}>
+                    <img src={previewImageUrl} alt="Full size evidence" className="max-h-[82vh] max-w-[85vw] rounded object-contain" />
+                    <button
+                      type="button"
+                      onClick={() => setPreviewImageUrl(null)}
+                      className="mt-2 w-full rounded bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700"
+                    >
+                      Close Preview
+                    </button>
+                  </div>
                 </div>
               )}
 

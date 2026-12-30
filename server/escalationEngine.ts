@@ -12,8 +12,21 @@ export function resolveTierOwner(department: Department | undefined, ticket: Tic
   return `${deptName} Senior Officer`;
 }
 
-export function calculateTierDeadlineIso(tier: 1 | 2 | 3, slaDays: number, nowMs = Date.now()): string {
-  const hours = tier === 1 ? Math.max(24, slaDays * 24) : tier === 2 ? 48 : 24;
+export function calculateTierDeadlineIso(
+  tier: 1 | 2 | 3,
+  slaDays: number,
+  nowMs = Date.now(),
+  escalationHoursOverride?: number,
+): string {
+  const defaultHours = tier === 1 ? Math.max(24, slaDays * 24) : tier === 2 ? 48 : 24;
+  const hours =
+    typeof escalationHoursOverride === 'number' && escalationHoursOverride > 0
+      ? tier === 1
+        ? escalationHoursOverride
+        : tier === 2
+          ? Math.max(12, Math.round(escalationHoursOverride / 2))
+          : Math.max(12, Math.round(escalationHoursOverride / 4))
+      : defaultHours;
   return new Date(nowMs + hours * 3_600_000).toISOString();
 }
 
@@ -25,6 +38,7 @@ export function applyEscalationTransition(params: {
   reason: string;
   forceTier?: 1 | 2 | 3;
   nowMs?: number;
+  escalationHoursOverride?: number;
 }): {
   applied: boolean;
   event?: EscalationEvent;
@@ -63,6 +77,7 @@ export function applyEscalationTransition(params: {
     nextTier,
     params.ticket.sla_prediction.sla_days,
     nowMs,
+    params.escalationHoursOverride,
   );
 
   params.ticket.escalation_level = nextTier;

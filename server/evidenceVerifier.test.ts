@@ -19,8 +19,8 @@ test('Extension 04: rejects unsupported MIME, MIME spoofing, and oversized image
   // Spoofed PNG header with JPEG MIME
   const spoofed = `data:image/jpeg;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}`;
   assert.equal(parseAndValidateImage(spoofed).ok, false);
-  // Oversized (>5MB)
-  const big = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(5 * 1024 * 1024 + 10)]).toString('base64')}`;
+  // Oversized (>10MB)
+  const big = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(10 * 1024 * 1024 + 10)]).toString('base64')}`;
   assert.equal(parseAndValidateImage(big).ok, false);
 });
 

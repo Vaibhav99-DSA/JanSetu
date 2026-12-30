@@ -63,6 +63,7 @@ import { isGeminiConfigured } from './gemini';
 import { applyEscalationTransition } from './escalationEngine';
 import { assessEvidence } from './evidenceVerifier';
 import { analyzeRecurringHotspots } from './hotspotAnalyzer';
+import { evaluateLocalRule, type PolicySnapshot } from './policySnapshotLoader';
 import {
   canResolveParentTicket,
   createTask,
@@ -271,6 +272,63 @@ export class GrievanceStore {
 
   public getEffectiveCategories(): GrievanceCategory[] {
     return getEffectiveCategories(this.categories, this.getActivePolicy());
+  }
+
+  public async importPolicySnapshot(
+    snapshot: PolicySnapshot,
+    actorEmail: string,
+  ): Promise<{ policy: PolicyVersionRecord; idempotent: boolean }> {
+    const history = this.getPolicyHistory();
+    const idempotencyKey = `policy-snapshot-v${snapshot.version}`;
+    const existing = history.find((p) => p.idempotency_key === idempotencyKey || p.version === snapshot.version);
+    if (existing) {
+      return { policy: existing, idempotent: true };
+    }
+
+    const nowIso = new Date().toISOString();
+    const newPolicy: PolicyVersionRecord = {
+      version: snapshot.version,
+      label: `V${snapshot.version} — Imported Policy Snapshot`,
+      summary: `Imported ${snapshot.departments.length} departments, ${snapshot.categories.length} categories, ${snapshot.local_rules.length} local rules, ${snapshot.fields.length} fields.`,
+      status: 'imported',
+      applied_at: nowIso,
+      applied_by: actorEmail,
+      idempotency_key: idempotencyKey,
+      schema_config: {
+        category_overrides: [],
+        required_fields: snapshot.fields.map((f) => ({
+          key: f.field_id,
+          label: f.field_id.replace(/_/g, ' '),
+          question: f.prompt,
+          required: false,
+        })),
+      },
+      snapshot,
+      affected_tickets_count: 0,
+    };
+
+    this.db.policy_versions = [...history, newPolicy];
+    await this.persist();
+    return { policy: newPolicy, idempotent: false };
+  }
+
+  public async activatePolicyVersion(
+    version: number,
+    actorEmail: string,
+  ): Promise<{ ok: true; policy: PolicyVersionRecord } | { ok: false; status: number; error: string }> {
+    const history = this.getPolicyHistory();
+    const target = history.find((p) => p.version === version);
+    if (!target) {
+      return { ok: false, status: 404, error: `Policy version V${version} not found.` };
+    }
+    for (const pv of history) {
+      if (pv.status === 'active') pv.status = 'superseded';
+    }
+    target.status = 'active';
+    target.applied_at = new Date().toISOString();
+    target.applied_by = actorEmail;
+    await this.persist();
+    return { ok: true, policy: target };
   }
 
   public async applyPolicyUpdate(
@@ -1293,8 +1351,13 @@ export class GrievanceStore {
     const talukaUnknown = !matchedTaluka || Boolean(draft.taluka_unknown);
     const resolvedTaluka = matchedTaluka ?? 'Unconfirmed';
     const category = matchedCategory ?? effectiveCats[0];
+    const activeSnap = this.getActivePolicy().snapshot as PolicySnapshot | undefined;
+    const localRule = activeSnap?.local_rules
+      ? evaluateLocalRule(category.category_id, resolvedTaluka, activeSnap.local_rules)
+      : null;
+    const effectiveDeptId = localRule?.department_id ?? category.department_id;
     const department =
-      this.departments.find((d) => d.department_id === category.department_id) ?? this.departments[0];
+      this.departments.find((d) => d.department_id === effectiveDeptId) ?? this.departments[0];
     const trackingCode = opts.generateTrackingCode ? generateTrackingCode() : undefined;
 
     if (draft.ai_recommended_category_id && draft.ai_recommended_category_id !== category.category_id) {
@@ -1781,6 +1844,7 @@ export class GrievanceStore {
           triggerKey: `${ticket.ref_number}:sla_miss_tier_${currentTier}`,
           reason: `Tier ${currentTier} missed deadline (${ticket.escalation_deadline_at}).`,
           nowMs,
+          escalationHoursOverride: this.getCategoryEscalationHours(ticket.category_id),
         });
 
         if (res.applied && res.event) {
@@ -2184,6 +2248,14 @@ export class GrievanceStore {
     return { ok: true, ticket };
   }
 
+  private getCategoryEscalationHours(categoryId: string): number | undefined {
+    const activeSnap = this.getActivePolicy().snapshot as PolicySnapshot | undefined;
+    const snapCat = activeSnap?.categories?.find((c) => c.category_id === categoryId);
+    if (!snapCat?.escalation_hours) return undefined;
+    const parsed = Number(snapCat.escalation_hours);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }
+
   public recordOfficerOrCitizenAction(params: {
     refNumber: string;
     actor: 'HUMAN_OFFICER' | 'CITIZEN';
@@ -2197,6 +2269,18 @@ export class GrievanceStore {
     const ticket = this.getTicket(params.refNumber);
     if (!ticket) {
       throw new Error(`Ticket ${params.refNumber} not found.`);
+    }
+    if (params.actor === 'HUMAN_OFFICER' && params.nextStatus === 'resolved') {
+      const activeSnap = this.getActivePolicy().snapshot as PolicySnapshot | undefined;
+      const snapCat = activeSnap?.categories?.find((c) => c.category_id === ticket.category_id);
+      if (snapCat?.evidence_mode === 'before_after') {
+        const hasAfter = this.getEvidenceForTicket(params.refNumber).some((e) => e.phase === 'after');
+        if (!hasAfter) {
+          throw new Error(
+            `Category ${ticket.category_id} requires before_after evidence: upload an after-repair photo before resolving.`,
+          );
+        }
+      }
     }
     const nowIso = new Date().toISOString();
     ticket.status = params.nextStatus;
@@ -2227,6 +2311,7 @@ export class GrievanceStore {
         triggerKey: `${ticket.ref_number}:dispute_tier1:${ticket.dispute_count}`,
         reason: `Citizen disputed resolution (#${ticket.dispute_count}): ${params.note || params.summary}`,
         forceTier: 1,
+        escalationHoursOverride: this.getCategoryEscalationHours(ticket.category_id),
       });
       if (escRes.applied && escRes.event) {
         this.db.escalation_events = [escRes.event, ...(this.db.escalation_events ?? [])];
