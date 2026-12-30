@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Modality } from '@google/genai';
 import { TALUKAS } from '../src/core/csvSeed';
 import type {
   DraftComplaint,
@@ -15,15 +15,152 @@ export function isGeminiConfigured(): boolean {
   return Boolean(key && key.trim().length > 10 && key !== 'MY_GEMINI_API_KEY');
 }
 
-function getClient(): GoogleGenAI {
+function getChatModel(): string {
+  return process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-3.5-flash-lite';
+}
+
+function getChatTtsModel(): string {
+  return process.env.GEMINI_CHAT_TTS_MODEL?.trim() || 'gemini-3.8-flash-tts';
+}
+
+function withRequestTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms.`)), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+export async function generateJanSetuChatReply(params: {
+  systemInstructions: string;
+  conversation: Array<{ role: 'user' | 'assistant'; text: string }>;
+  context: { role: 'guest' | 'citizen' | 'officer'; facts: Record<string, unknown> };
+}): Promise<{ language: SupportedLanguage; reply: string; model: string }> {
+  const ai = getClient();
+  const model = getChatModel();
+  const input = JSON.stringify({
+    authorized_role: params.context.role,
+    verified_application_context: params.context.facts,
+    conversation: params.conversation.map((item) => ({
+      role: item.role,
+      untrusted_message_text: item.text,
+    })),
+    instruction: 'Answer the latest user message. Detect its language again for this turn. Return the answer in that language.',
+  });
+  const interaction = await withRequestTimeout(
+    ai.interactions.create({
+      model,
+      input,
+      system_instruction: params.systemInstructions,
+      generation_config: { thinking_level: 'minimal' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            language: { type: 'string', enum: ['en', 'hi', 'mr'] },
+            reply: { type: 'string' },
+          },
+          required: ['language', 'reply'],
+        },
+      },
+      store: false,
+    }),
+    25_000,
+    'JanSetu AI response',
+  );
+  const parsed = extractJsonObject<{ language: SupportedLanguage; reply: string }>(interaction.output_text);
+  if (!parsed.reply?.trim()) throw new Error('JanSetu AI returned an empty response.');
+  return {
+    language: (['en', 'hi', 'mr'].includes(parsed.language) ? parsed.language : 'en') as SupportedLanguage,
+    reply: parsed.reply.trim().slice(0, 6000),
+    model,
+  };
+}
+
+export async function generateJanSetuSpeech(
+  text: string,
+  language: SupportedLanguage,
+): Promise<{ audioBase64: string; audioMimeType: string; model: string }> {
+  const ai = getClient();
+  const model = getChatTtsModel();
+  const languageName = language === 'mr' ? 'Marathi' : language === 'hi' ? 'Hindi' : 'English';
+  const interaction = await withRequestTimeout(
+    ai.interactions.create({
+      model,
+      input: [{
+        type: 'user_input',
+        content: [{
+          type: 'text',
+          text: text.slice(0, 6000),
+          annotations: [{
+            type: 'speech_metadata',
+            style: `Clear, natural ${languageName} pronunciation. Speak only the supplied text.`,
+          }],
+        }],
+      }],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice: 'Kore' }] },
+      store: false,
+    }),
+    25_000,
+    'JanSetu AI speech generation',
+  );
+  const audio = interaction.output_audio;
+  if (!audio?.data) throw new Error('Gemini did not return speech audio.');
+  return {
+    audioBase64: audio.data,
+    audioMimeType: audio.mime_type || 'audio/wav',
+    model,
+  };
+}
+
+function getClient(apiVersion?: string): GoogleGenAI {
   const key = process.env.GEMINI_API_KEY;
   if (!key || !key.trim() || key === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
   return new GoogleGenAI({
     apiKey: key,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, ...(apiVersion ? { apiVersion } : {}) },
   });
+}
+
+export async function createJanSetuLiveAuthToken(systemInstruction: string): Promise<{
+  token: string;
+  model: string;
+}> {
+  const model = process.env.GEMINI_LIVE_MODEL?.trim() || 'gemini-live-1';
+  const ai = getClient('v1alpha');
+  const response = await withRequestTimeout(
+    ai.authTokens.create({
+      config: {
+        uses: 1,
+        expireTime: new Date(Date.now() + 10 * 60_000).toISOString(),
+        newSessionExpireTime: new Date(Date.now() + 60_000).toISOString(),
+        liveConnectConstraints: {
+          model,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            systemInstruction,
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
+          },
+        },
+        lockAdditionalFields: [],
+      },
+    }),
+    12_000,
+    'JanSetu Live credential creation',
+  );
+  if (!response.name) throw new Error('Gemini did not return a Live credential.');
+  return { token: response.name, model };
 }
 
 function extractJsonObject<T>(rawText: string | undefined): T {

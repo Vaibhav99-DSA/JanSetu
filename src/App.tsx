@@ -6,19 +6,15 @@
 import { Menu, Moon, Sun } from 'lucide-react';
 import { GovLoadingScreen } from './components/GovLoadingScreen';
 import { CitizenBridgeIllustration } from './components/CitizenBridgeIllustration';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CitizenPortal } from './components/CitizenPortal';
 import { IncidentGroupsView } from './components/IncidentGroupsView';
-import { DepartmentManagementView } from './components/DepartmentManagementView';
-import { CentralAdminDashboard } from './components/CentralAdminDashboard';
-const GrievanceMapView = lazy(() =>
-  import('./components/GrievanceMapView').then((m) => ({ default: m.GrievanceMapView })),
-);
 import { MasterDataView } from './components/MasterDataView';
 import { OfficerLoginPanel } from './components/OfficerLoginPanel';
 import { OfficerQueue } from './components/OfficerQueue';
 import { SidebarNav, type WorkspaceTab } from './components/SidebarNav';
 import { TracesAuditView } from './components/TracesAuditView';
+import { ChatWidget } from './components/ai-chatbot/ChatWidget';
 import { UI_STRINGS } from './core/i18n';
 import type {
   AppStatePayload,
@@ -35,7 +31,7 @@ import {
   setOfficerToken,
 } from './utils/api';
 
-const PROTECTED_TABS = new Set<WorkspaceTab>(['central', 'officer', 'map', 'departments', 'incidents', 'traces', 'data']);
+const PROTECTED_TABS = new Set<WorkspaceTab>(['officer', 'incidents', 'traces', 'data']);
 
 export default function App() {
   const [bootstrap, setBootstrap] = useState<PublicBootstrapPayload | null>(null);
@@ -206,10 +202,7 @@ export default function App() {
 
   const tabTitles: Record<WorkspaceTab, string> = {
     citizen: t.navCitizen,
-    central: 'Central Admin Dashboard',
-    map: 'Grievance Map',
     officer: t.navOfficer,
-    departments: 'Departments & Officers',
     incidents: t.navIncidents,
     traces: t.navTraces,
     data: t.navData,
@@ -517,36 +510,6 @@ export default function App() {
                     />
                   )}
 
-                  {activeTab === 'central' && (
-                    <CentralAdminDashboard
-                      tickets={appState.tickets}
-                      onOpenDepartments={() => setActiveTab('departments')}
-                      onOpenQueue={() => setActiveTab('officer')}
-                    />
-                  )}
-
-                  {activeTab === 'map' && (
-                    <Suspense
-                      fallback={
-                        <div className="border border-slate-200 bg-white p-8 text-center text-xs text-slate-600">
-                          Loading Grievance Map…
-                        </div>
-                      }
-                    >
-                      <GrievanceMapView
-                        tickets={appState.tickets}
-                        incidentGroups={appState.incident_groups}
-                      />
-                    </Suspense>
-                  )}
-
-                  {activeTab === 'departments' && (
-                    <DepartmentManagementView
-                      tickets={appState.tickets}
-                      onRefreshState={loadOfficerState}
-                    />
-                  )}
-
                   {activeTab === 'incidents' && (
                     <IncidentGroupsView
                       incidentGroups={appState.incident_groups}
@@ -601,6 +564,7 @@ export default function App() {
           </div>
         </footer>
       </div>
+      <ChatWidget />
     </div>
   );
 }

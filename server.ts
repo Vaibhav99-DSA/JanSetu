@@ -25,11 +25,18 @@ import {
 import { classifyGeminiError, runFallbackIntakeAnalysis } from './server/fallbackAnalyzer';
 import { applyEscalationTransition } from './server/escalationEngine';
 import { GrievanceStore } from './server/store';
+import { createJanSetuContextAdapter } from './server/ai-chatbot/jansetuContextAdapter';
+import { runChatConversation } from './server/ai-chatbot/conversationService';
+import { runVoiceConversation } from './server/ai-chatbot/voiceService';
+import type { ChatMessageInput } from './server/ai-chatbot/types';
+import { jansetuGeminiAdapter } from './server/ai-chatbot/jansetuGeminiAdapter';
+import { createJanSetuLiveSession } from './server/ai-chatbot/liveService';
 
 const app = express();
 app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3000);
 const store = new GrievanceStore();
+const getJanSetuChatContext = createJanSetuContextAdapter(store);
 
 interface RateLimitBucket {
   timestamps: number[];
@@ -75,6 +82,23 @@ const transcribeLimiter = createRateLimiter({ windowMs: 60_000, max: 12, label: 
 const confirmLimiter = createRateLimiter({ windowMs: 60_000, max: 10, label: 'complaint submission' });
 const trackLimiter = createRateLimiter({ windowMs: 60_000, max: 20, label: 'complaint tracking' });
 const authLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 10, label: 'officer sign-in' });
+const chatbotLimiter = createRateLimiter({ windowMs: 60_000, max: 15, label: 'JanSetu AI chat' });
+const chatbotVoiceLimiter = createRateLimiter({ windowMs: 60_000, max: 5, label: 'JanSetu AI voice' });
+const chatbotLiveLimiter = createRateLimiter({ windowMs: 60_000, max: 8, label: 'JanSetu AI live session' });
+
+const ChatHistorySchema = z.array(z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().min(1).max(3000),
+})).max(12);
+const ChatRequestSchema = z.object({
+  message: z.string().trim().min(1).max(2000),
+  history: ChatHistorySchema.default([]),
+});
+const ChatVoiceRequestSchema = z.object({
+  audioBase64: z.string().min(20).max(3_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+  audioMimeType: z.string().min(3).max(120).regex(/^audio\/(?:webm|ogg|wav|mpeg|mp4)(?:;[^\r\n]{0,80})?$/i),
+  history: ChatHistorySchema.default([]),
+});
 
 function requireOfficerAuth(
   req: express.Request,
@@ -685,6 +709,85 @@ app.post('/api/intake/transcribe', transcribeLimiter, async (req, res) => {
     const message = err instanceof Error ? err.message : 'Failed to transcribe voice note.';
     console.error('[POST /api/intake/transcribe]', message);
     res.status(502).json({ error: message });
+  }
+});
+
+function resolveChatIdentity(req: express.Request, message: string) {
+  const officer = verifyOfficerSession(req.headers.authorization);
+  if (officer) return { role: 'officer' as const, message };
+  const citizen = verifyCitizenSession(req.headers.cookie, req.headers.authorization);
+  if (citizen) return { role: 'citizen' as const, citizenId: citizen.citizenId, message };
+  return { role: 'guest' as const, message };
+}
+
+app.post('/api/ai/chat', chatbotLimiter, async (req, res) => {
+  const parsed = ChatRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid JanSetu AI chat request.' });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: 'JanSetu AI is unavailable because Gemini is not configured.' });
+    return;
+  }
+  const identity = resolveChatIdentity(req, parsed.data.message);
+  const context = getJanSetuChatContext(identity);
+  try {
+    const answer = await runChatConversation({
+      message: parsed.data.message,
+      history: parsed.data.history as ChatMessageInput[],
+      context,
+      generate: jansetuGeminiAdapter.generateChatReply,
+    });
+    res.json({ language: answer.language, reply: answer.text, model: answer.model });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'JanSetu AI could not answer right now.';
+    console.error('[POST /api/ai/chat]', message);
+    res.status(502).json({ error: 'JanSetu AI could not answer right now. Please try again shortly.' });
+  }
+});
+
+app.post('/api/ai/chat/voice', chatbotVoiceLimiter, async (req, res) => {
+  const parsed = ChatVoiceRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid voice message. Use a short supported audio recording.' });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: 'Voice chat is unavailable because Gemini is not configured.' });
+    return;
+  }
+  const identity = resolveChatIdentity(req, '');
+  try {
+    const result = await runVoiceConversation({
+      audioBase64: parsed.data.audioBase64,
+      audioMimeType: parsed.data.audioMimeType,
+      history: parsed.data.history as ChatMessageInput[],
+      context: (transcript) => getJanSetuChatContext({ ...identity, message: transcript }),
+      ai: jansetuGeminiAdapter,
+    });
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Voice chat could not be completed.';
+    console.error('[POST /api/ai/chat/voice]', message);
+    res.status(502).json({ error: 'Voice chat could not be completed. You can type your message instead.' });
+  }
+});
+
+app.post('/api/ai/live-token', chatbotLiveLimiter, async (req, res) => {
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: 'JanSetu Live is unavailable because Gemini is not configured.' });
+    return;
+  }
+  const identity = resolveChatIdentity(req, '');
+  const context = getJanSetuChatContext(identity);
+  try {
+    const credential = await createJanSetuLiveSession(context);
+    res.json(credential);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Live session setup failed.';
+    console.warn('[POST /api/ai/live-token]', message);
+    res.status(502).json({ error: 'Live voice could not connect. Try a recorded voice message or text instead.' });
   }
 });
 
