@@ -62,6 +62,11 @@ function safeIso(value?: string): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : new Date().toISOString();
 }
 
+let activePgPool: Pool | null = null;
+export function getActivePgPool(): Pool | null {
+  return activePgPool;
+}
+
 export class PostgresDatabase {
   private pool: Pool;
 
@@ -238,6 +243,24 @@ export class PostgresDatabase {
         reviewed_at TIMESTAMPTZ NOT NULL,
         data JSONB NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS notification_deliveries (
+        delivery_id TEXT PRIMARY KEY,
+        event_key TEXT NOT NULL UNIQUE,
+        channel TEXT NOT NULL,
+        recipient_masked TEXT NOT NULL,
+        ticket_ref TEXT NOT NULL,
+        status TEXT NOT NULL,
+        reason TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_retry_at TIMESTAMPTZ,
+        claimed_by TEXT,
+        claimed_at TIMESTAMPTZ,
+        delivered_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_notification_deliveries_due ON notification_deliveries (status, next_retry_at);
 
       CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets (status);
       CREATE INDEX IF NOT EXISTS idx_tickets_taluka ON tickets (taluka);

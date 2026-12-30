@@ -592,3 +592,86 @@ export async function markAllCitizenNotificationsRead(): Promise<{ ok: boolean; 
   });
   return handleJson(res);
 }
+
+
+export async function fetchDepartments(): Promise<{ departments: Array<Record<string, unknown>> }> {
+  const res = await fetch(apiUrl('/api/departments'), { credentials: 'include', headers: authHeaders() });
+  return handleJson(res);
+}
+
+export async function createDepartmentApi(payload: {
+  department_id: string;
+  department_name: string;
+  description?: string;
+  head_officer?: string;
+}): Promise<{ department: Record<string, unknown> }> {
+  const res = await fetch(apiUrl('/api/departments'), {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function updateDepartmentApi(
+  departmentId: string,
+  patch: { active?: boolean; department_name?: string },
+): Promise<{ department: Record<string, unknown> }> {
+  const res = await fetch(apiUrl(`/api/departments/${encodeURIComponent(departmentId)}`), {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(patch),
+  });
+  return handleJson(res);
+}
+
+export async function fetchDepartmentOfficers(
+  departmentId?: string,
+): Promise<{ officers: Array<Record<string, unknown>> }> {
+  const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
+  const res = await fetch(apiUrl(`/api/officers${qs}`), { credentials: 'include', headers: authHeaders() });
+  return handleJson(res);
+}
+
+export async function createDepartmentOfficerApi(payload: {
+  name: string;
+  email: string;
+  department_id: string;
+  role: 'department_officer' | 'department_admin';
+}): Promise<{ officer: Record<string, unknown> }> {
+  const res = await fetch(apiUrl('/api/officers'), {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function updateDepartmentOfficerApi(
+  officerId: string,
+  patch: { available?: boolean; department_id?: string },
+): Promise<{ officer: Record<string, unknown> }> {
+  const res = await fetch(apiUrl(`/api/officers/${encodeURIComponent(officerId)}`), {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(patch),
+  });
+  return handleJson(res);
+}
+
+export async function assignTicketApi(
+  refNumber: string,
+  payload: { department_id: string; officer_id: string },
+): Promise<{ ticket: Ticket }> {
+  const res = await fetch(apiUrl(`/api/tickets/${encodeURIComponent(refNumber)}/assign`), {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}

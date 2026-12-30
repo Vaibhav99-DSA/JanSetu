@@ -25,11 +25,18 @@ import {
 import { classifyGeminiError, runFallbackIntakeAnalysis } from './server/fallbackAnalyzer';
 import { applyEscalationTransition } from './server/escalationEngine';
 import { GrievanceStore } from './server/store';
+import { createJanSetuContextAdapter } from './server/ai-chatbot/jansetuContextAdapter';
+import { runChatConversation } from './server/ai-chatbot/conversationService';
+import { runVoiceConversation } from './server/ai-chatbot/voiceService';
+import type { ChatMessageInput } from './server/ai-chatbot/types';
+import { jansetuGeminiAdapter } from './server/ai-chatbot/jansetuGeminiAdapter';
+import { createJanSetuLiveSession } from './server/ai-chatbot/liveService';
 
 const app = express();
 app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3000);
 const store = new GrievanceStore();
+const getJanSetuChatContext = createJanSetuContextAdapter(store);
 
 interface RateLimitBucket {
   timestamps: number[];
@@ -75,6 +82,23 @@ const transcribeLimiter = createRateLimiter({ windowMs: 60_000, max: 12, label: 
 const confirmLimiter = createRateLimiter({ windowMs: 60_000, max: 10, label: 'complaint submission' });
 const trackLimiter = createRateLimiter({ windowMs: 60_000, max: 20, label: 'complaint tracking' });
 const authLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 10, label: 'officer sign-in' });
+const chatbotLimiter = createRateLimiter({ windowMs: 60_000, max: 15, label: 'JanSetu AI chat' });
+const chatbotVoiceLimiter = createRateLimiter({ windowMs: 60_000, max: 5, label: 'JanSetu AI voice' });
+const chatbotLiveLimiter = createRateLimiter({ windowMs: 60_000, max: 8, label: 'JanSetu AI live session' });
+
+const ChatHistorySchema = z.array(z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().min(1).max(3000),
+})).max(12);
+const ChatRequestSchema = z.object({
+  message: z.string().trim().min(1).max(2000),
+  history: ChatHistorySchema.default([]),
+});
+const ChatVoiceRequestSchema = z.object({
+  audioBase64: z.string().min(20).max(3_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+  audioMimeType: z.string().min(3).max(120).regex(/^audio\/(?:webm|ogg|wav|mpeg|mp4)(?:;[^\r\n]{0,80})?$/i),
+  history: ChatHistorySchema.default([]),
+});
 
 function requireOfficerAuth(
   req: express.Request,
@@ -191,6 +215,8 @@ const ConfirmDraftSchema = z.object({
     description: z.string().min(3),
     taluka: z.string(),
     locality: z.string().min(1),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
     urgency: z.enum(['low', 'medium', 'high', 'critical']),
     sentiment: z.enum(['calm', 'frustrated', 'urgent', 'distressed']),
     confidence: z.number().min(0).max(1),
@@ -542,8 +568,179 @@ app.post('/api/citizen/notifications/read-all', requireCitizenAuth, async (_req,
   res.json({ ok: true, updated });
 });
 
+function requireCentralOrSuperAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+): void {
+  requireOfficerAuth(req, res, () => {
+    const email = String(res.locals.officerEmail ?? '');
+    const ctx = store.getOfficerContext(email);
+    if (ctx.role !== 'central_admin' && ctx.role !== 'super_admin') {
+      res.status(403).json({ error: 'Forbidden: Central or Super Admin role required.' });
+      return;
+    }
+    next();
+  });
+}
+
+function requireAdminRole(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+): void {
+  requireOfficerAuth(req, res, () => {
+    const email = String(res.locals.officerEmail ?? '');
+    const ctx = store.getOfficerContext(email);
+    if (ctx.role === 'department_officer' || ctx.role === 'citizen') {
+      res.status(403).json({ error: 'Forbidden: Administrator role required.' });
+      return;
+    }
+    next();
+  });
+}
+
+app.get('/api/departments', requireAdminRole, (_req, res) => {
+  const email = String(res.locals.officerEmail ?? '');
+  const ctx = store.getOfficerContext(email);
+  const all = store.listDepartments();
+  const filtered = ctx.role === 'department_admin' && ctx.department_id
+    ? all.filter((d) => d.department_id === ctx.department_id)
+    : all;
+  res.json({ departments: filtered });
+});
+
+app.post('/api/departments', requireCentralOrSuperAdmin, (req, res) => {
+  try {
+    const { department_id, department_name, description, head_officer } = req.body ?? {};
+    if (!department_id || !department_name) {
+      res.status(400).json({ error: 'department_id and department_name are required.' });
+      return;
+    }
+    const dept = store.createDepartment({
+      department_id: String(department_id).trim(),
+      department_name: String(department_name).trim(),
+      description: description ? String(description) : undefined,
+      head_officer: head_officer ? String(head_officer) : undefined,
+    });
+    res.status(201).json({ department: dept });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create department.' });
+  }
+});
+
+app.patch('/api/departments/:departmentId', requireCentralOrSuperAdmin, (req, res) => {
+  try {
+    const dept = store.updateDepartment(String(req.params.departmentId), req.body ?? {});
+    res.json({ department: dept });
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Department not found.' });
+  }
+});
+
+app.get('/api/officers', requireAdminRole, (req, res) => {
+  const email = String(res.locals.officerEmail ?? '');
+  const ctx = store.getOfficerContext(email);
+  const requestedDept = typeof req.query.departmentId === 'string' ? req.query.departmentId : undefined;
+  if (ctx.role === 'department_admin' && requestedDept && requestedDept !== ctx.department_id) {
+    res.status(403).json({ error: 'Forbidden: Cannot access another department officers.' });
+    return;
+  }
+  const deptFilter = ctx.role === 'department_admin' ? (ctx.department_id ?? undefined) : requestedDept;
+  res.json({ officers: store.listDepartmentOfficers(deptFilter) });
+});
+
+app.post('/api/officers', requireAdminRole, (req, res) => {
+  try {
+    const { name, email, department_id, role, password, wards } = req.body ?? {};
+    if (!name || !email || !department_id) {
+      res.status(400).json({ error: 'name, email, and department_id are required.' });
+      return;
+    }
+    const actorEmail = String(res.locals.officerEmail ?? '');
+    const ctx = store.getOfficerContext(actorEmail);
+    if (ctx.role === 'department_admin' && String(department_id).trim() !== ctx.department_id) {
+      res.status(403).json({ error: 'Forbidden: Department Admin can only add officers to their own department.' });
+      return;
+    }
+    const officer = store.createDepartmentOfficer({
+      name: String(name).trim(),
+      email: String(email).trim(),
+      department_id: String(department_id).trim(),
+      role: role === 'department_admin' ? 'department_admin' : 'department_officer',
+      password: typeof password === 'string' ? password : undefined,
+      wards: Array.isArray(wards) ? wards.map(String) : [],
+    });
+    res.status(201).json({ officer });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create officer.' });
+  }
+});
+
+app.patch('/api/officers/:officerId', requireAdminRole, (req, res) => {
+  try {
+    const officer = store.updateDepartmentOfficer(String(req.params.officerId), req.body ?? {});
+    res.json({ officer });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update officer.' });
+  }
+});
+
+app.post('/api/tickets/:ref/assign', requireAdminRole, (req, res) => {
+  try {
+    const { department_id, officer_id } = req.body ?? {};
+    if (!department_id || !officer_id) {
+      res.status(400).json({ error: 'department_id and officer_id are required.' });
+      return;
+    }
+    const actorEmail = String(res.locals.officerEmail ?? 'officer@jansetu.gov.in');
+    const ctx = store.getOfficerContext(actorEmail);
+    if (ctx.role === 'department_admin' && String(department_id) !== ctx.department_id) {
+      res.status(403).json({ error: 'Forbidden: Department Admin cannot assign to another department.' });
+      return;
+    }
+    const ticket = store.assignTicketToDepartmentAndOfficer(
+      String(req.params.ref),
+      String(department_id),
+      String(officer_id),
+      actorEmail,
+    );
+    res.json({ ticket });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Assignment failed.' });
+  }
+});
+
+app.get('/api/departments/:departmentId/dashboard', requireOfficerAuth, (req, res) => {
+  const departmentId = String(req.params.departmentId || '').trim();
+  if (!departmentId) {
+    res.status(400).json({ error: 'departmentId is required.' });
+    return;
+  }
+  res.json(store.getDepartmentDashboardStats(departmentId));
+});
+
+app.get('/api/central/dashboard', requireCentralOrSuperAdmin, (_req, res) => {
+  res.json(store.getCentralDashboardStats());
+});
+
+app.get('/api/admin/notifications/stats', requireCentralOrSuperAdmin, async (_req, res) => {
+  const { getNotificationDeliveryStats } = await import('./server/externalNotifier');
+  res.json(getNotificationDeliveryStats());
+});
+
 app.get('/api/state', requireOfficerAuth, (_req, res) => {
-  res.json(store.getAppState());
+  const email = String(res.locals.officerEmail ?? '');
+  const state = store.getAppState();
+  const ctx = store.getOfficerContext(email);
+  if (ctx.role === 'central_admin' || ctx.role === 'super_admin') {
+    res.json(state);
+    return;
+  }
+  res.json({
+    ...state,
+    tickets: state.tickets.filter((t) => store.canOfficerAccessTicket(email, t)),
+  });
 });
 
 app.get('/api/history', requireOfficerAuth, (req, res) => {
@@ -685,6 +882,85 @@ app.post('/api/intake/transcribe', transcribeLimiter, async (req, res) => {
     const message = err instanceof Error ? err.message : 'Failed to transcribe voice note.';
     console.error('[POST /api/intake/transcribe]', message);
     res.status(502).json({ error: message });
+  }
+});
+
+function resolveChatIdentity(req: express.Request, message: string) {
+  const officer = verifyOfficerSession(req.headers.authorization);
+  if (officer) return { role: 'officer' as const, message };
+  const citizen = verifyCitizenSession(req.headers.cookie, req.headers.authorization);
+  if (citizen) return { role: 'citizen' as const, citizenId: citizen.citizenId, message };
+  return { role: 'guest' as const, message };
+}
+
+app.post('/api/ai/chat', chatbotLimiter, async (req, res) => {
+  const parsed = ChatRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid JanSetu AI chat request.' });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: 'JanSetu AI is unavailable because Gemini is not configured.' });
+    return;
+  }
+  const identity = resolveChatIdentity(req, parsed.data.message);
+  const context = getJanSetuChatContext(identity);
+  try {
+    const answer = await runChatConversation({
+      message: parsed.data.message,
+      history: parsed.data.history as ChatMessageInput[],
+      context,
+      generate: jansetuGeminiAdapter.generateChatReply,
+    });
+    res.json({ language: answer.language, reply: answer.text, model: answer.model });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'JanSetu AI could not answer right now.';
+    console.error('[POST /api/ai/chat]', message);
+    res.status(502).json({ error: 'JanSetu AI could not answer right now. Please try again shortly.' });
+  }
+});
+
+app.post('/api/ai/chat/voice', chatbotVoiceLimiter, async (req, res) => {
+  const parsed = ChatVoiceRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid voice message. Use a short supported audio recording.' });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: 'Voice chat is unavailable because Gemini is not configured.' });
+    return;
+  }
+  const identity = resolveChatIdentity(req, '');
+  try {
+    const result = await runVoiceConversation({
+      audioBase64: parsed.data.audioBase64,
+      audioMimeType: parsed.data.audioMimeType,
+      history: parsed.data.history as ChatMessageInput[],
+      context: (transcript) => getJanSetuChatContext({ ...identity, message: transcript }),
+      ai: jansetuGeminiAdapter,
+    });
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Voice chat could not be completed.';
+    console.error('[POST /api/ai/chat/voice]', message);
+    res.status(502).json({ error: 'Voice chat could not be completed. You can type your message instead.' });
+  }
+});
+
+app.post('/api/ai/live-token', chatbotLiveLimiter, async (req, res) => {
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: 'JanSetu Live is unavailable because Gemini is not configured.' });
+    return;
+  }
+  const identity = resolveChatIdentity(req, '');
+  const context = getJanSetuChatContext(identity);
+  try {
+    const credential = await createJanSetuLiveSession(context);
+    res.json(credential);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Live session setup failed.';
+    console.warn('[POST /api/ai/live-token]', message);
+    res.status(502).json({ error: 'Live voice could not connect. Try a recorded voice message or text instead.' });
   }
 });
 
@@ -885,6 +1161,11 @@ app.get('/api/tickets/:ref', requireOfficerAuth, (req, res) => {
     res.status(404).json({ error: `No grievance found with reference ${req.params.ref}.` });
     return;
   }
+  const officerEmail = String(res.locals.officerEmail ?? '');
+  if (!store.canOfficerAccessTicket(officerEmail, ticket)) {
+    res.status(403).json({ error: 'Forbidden: You do not have permission to access this grievance.' });
+    return;
+  }
   const state = store.getAppState();
   res.json({
     ticket: store.sanitizeTicketForOfficer(ticket),
@@ -999,6 +1280,10 @@ app.get('/api/tickets/:ref/evidence', (req, res) => {
   }
   const officer = verifyOfficerSession(req.headers.authorization);
   if (officer) {
+    if (!store.canOfficerAccessTicket(officer.email, ticket)) {
+      res.status(403).json({ error: 'Forbidden: You do not have permission to view evidence for this grievance.' });
+      return;
+    }
     res.json({ items: store.getEvidenceForTicket(req.params.ref) });
     return;
   }
@@ -1072,6 +1357,11 @@ app.post('/api/evidence/:evidenceId/review', requireOfficerAuth, async (req, res
 });
 
 app.get('/api/tickets/:ref/tasks', requireOfficerAuth, (req, res) => {
+  const existingTicket = store.getTicket(req.params.ref);
+  if (existingTicket && !store.canOfficerAccessTicket(String(res.locals.officerEmail ?? ''), existingTicket)) {
+    res.status(403).json({ error: 'Forbidden: Cannot access tasks for a grievance outside your authorized scope.' });
+    return;
+  }
   const ticket = store.getTicket(req.params.ref);
   if (!ticket) {
     res.status(404).json({ error: `Ticket ${req.params.ref} not found.` });
@@ -1143,6 +1433,11 @@ app.post('/api/tasks/:taskId/handoff', requireOfficerAuth, async (req, res) => {
 });
 
 app.post('/api/tickets/:ref/work-status', requireOfficerAuth, async (req, res) => {
+  const existingTicket = store.getTicket(req.params.ref);
+  if (existingTicket && !store.canOfficerAccessTicket(String(res.locals.officerEmail ?? ''), existingTicket)) {
+    res.status(403).json({ error: 'Forbidden: Cannot update grievance outside your authorized scope.' });
+    return;
+  }
   const parsed = WorkStatusSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid work status payload.' });
@@ -1165,6 +1460,11 @@ app.post('/api/tickets/:ref/work-status', requireOfficerAuth, async (req, res) =
 });
 
 app.post('/api/tickets/:ref/officer-action', requireOfficerAuth, async (req, res) => {
+  const existingTicket = store.getTicket(req.params.ref);
+  if (existingTicket && !store.canOfficerAccessTicket(String(res.locals.officerEmail ?? ''), existingTicket)) {
+    res.status(403).json({ error: 'Forbidden: Cannot perform action on grievance outside your authorized scope.' });
+    return;
+  }
   const parsed = OfficerActionSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid officer action payload.' });
@@ -1322,8 +1622,17 @@ async function startServer() {
     });
   }, 15 * 60_000);
 
+  const notificationRetryTimer = setInterval(() => {
+    void import('./server/externalNotifier')
+      .then(({ processNotificationRetries }) => processNotificationRetries())
+      .catch((err) => {
+        console.warn('[NotificationRetry]', err instanceof Error ? err.message : err);
+      });
+  }, 5_000);
+
   const shutdown = async () => {
     clearInterval(silentCheckTimer);
+    clearInterval(notificationRetryTimer);
     server.close();
     await store.close();
     process.exit(0);

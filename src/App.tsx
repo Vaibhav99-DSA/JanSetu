@@ -3,16 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Menu } from 'lucide-react';
+import { Menu, Moon, Sun } from 'lucide-react';
 import { GovLoadingScreen } from './components/GovLoadingScreen';
+import { CitizenBridgeIllustration } from './components/CitizenBridgeIllustration';
 import { useCallback, useEffect, useState } from 'react';
 import { CitizenPortal } from './components/CitizenPortal';
 import { IncidentGroupsView } from './components/IncidentGroupsView';
+import { CentralAdminDashboard } from './components/CentralAdminDashboard';
+import { DepartmentManagementView } from './components/DepartmentManagementView';
+import { GrievanceMapView } from './components/GrievanceMapView';
 import { MasterDataView } from './components/MasterDataView';
 import { OfficerLoginPanel } from './components/OfficerLoginPanel';
 import { OfficerQueue } from './components/OfficerQueue';
 import { SidebarNav, type WorkspaceTab } from './components/SidebarNav';
 import { TracesAuditView } from './components/TracesAuditView';
+import { ChatWidget } from './components/ai-chatbot/ChatWidget';
 import { UI_STRINGS } from './core/i18n';
 import type {
   AppStatePayload,
@@ -29,13 +34,23 @@ import {
   setOfficerToken,
 } from './utils/api';
 
-const PROTECTED_TABS = new Set<WorkspaceTab>(['officer', 'incidents', 'traces', 'data']);
+const PROTECTED_TABS = new Set<WorkspaceTab>(['central', 'officer', 'map', 'departments', 'incidents', 'traces', 'data']);
 
 export default function App() {
   const [bootstrap, setBootstrap] = useState<PublicBootstrapPayload | null>(null);
   const [appState, setAppState] = useState<AppStatePayload | null>(null);
   const [officerEmail, setOfficerEmail] = useState<string | null>(null);
   const [lang, setLang] = useState<SupportedLanguage>('en');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    typeof window !== 'undefined' && window.localStorage.getItem('jansetu_theme') === 'dark'
+      ? 'dark'
+      : 'light',
+  );
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    window.localStorage.setItem('jansetu_theme', theme);
+  }, [theme]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [officerLoadError, setOfficerLoadError] = useState('');
@@ -190,7 +205,10 @@ export default function App() {
 
   const tabTitles: Record<WorkspaceTab, string> = {
     citizen: t.navCitizen,
+    central: 'Central Admin Dashboard',
     officer: t.navOfficer,
+    map: 'Grievance Map',
+    departments: 'Departments & Officers',
     incidents: t.navIncidents,
     traces: t.navTraces,
     data: t.navData,
@@ -259,6 +277,15 @@ export default function App() {
               <a href="#portal-footer" className="hover:underline">Contact Us</a>
             </div>
             <div className="flex items-center gap-2" role="group" aria-label="Language selection">
+              <button
+                type="button"
+                onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                className="inline-flex items-center gap-1 border border-slate-500 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/10"
+                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {theme === 'dark' ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
+                <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+              </button>
               {(['en', 'hi', 'mr'] as const).map((code) => (
                 <button
                   key={code}
@@ -318,40 +345,58 @@ export default function App() {
         <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
           {activeTab === 'citizen' && (
             <>
-              <section className="mb-6 border border-slate-200 bg-white p-6 sm:p-8" aria-labelledby="hero-heading">
-                <div className="max-w-3xl">
-                  <div className="mb-2 inline-block border-l-4 border-[#FF9933] pl-2.5 text-xs font-semibold uppercase tracking-wide text-[#17365D]">
-                    JanSetu – Citizen Grievance Redressal Platform
+              <section className="relative mb-8 overflow-hidden bg-[#142B45] text-white" aria-labelledby="hero-heading">
+                <div className="relative z-10 mx-auto grid max-w-[1280px] items-center gap-8 px-6 pt-10 pb-16 lg:grid-cols-12 lg:px-10 lg:pt-12 lg:pb-24">
+                  <div className="lg:col-span-6 space-y-4">
+                    <div className="inline-block border-l-4 border-[#E58A26] pl-3 text-xs font-semibold uppercase tracking-wider text-slate-200">
+                      JanSetu – Citizen Grievance Redressal Platform
+                    </div>
+                    <h1 id="hero-heading" className="font-display text-[34px] font-bold leading-[1.12] tracking-[-0.02em] text-white sm:text-[42px] lg:text-[52px]">
+                      Connecting Citizens with Better Governance
+                    </h1>
+                    <p className="text-base font-medium leading-relaxed text-[#E58A26] sm:text-lg">
+                      One Platform. Every Civic Concern. Transparent Resolution.
+                    </p>
+                    <div className="flex flex-wrap gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('complaint-input')?.focus()}
+                        className="bg-[#E58A26] px-5 py-2.5 text-[15px] font-bold text-[#142B45] hover:bg-[#d47b19] sm:text-base"
+                      >
+                        Register a Complaint
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                        const el = document.getElementById('track-ref');
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        el?.focus();
+                      }}
+                        className="border border-white/60 bg-transparent px-5 py-2.5 text-[15px] font-semibold text-white hover:bg-white/10 sm:text-base"
+                      >
+                        Track Your Complaint
+                      </button>
+                    </div>
                   </div>
-                  <h1 id="hero-heading" className="text-2xl font-bold tracking-tight text-[#17365D] sm:text-3xl">
-                    Your Voice. Your Rights. Our Responsibility.
-                  </h1>
-                  <p className="mt-2 text-sm text-slate-700">
-                    A transparent digital platform to submit, track and resolve civic grievances efficiently.
-                  </p>
-                  <div className="mt-5 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById('complaint-input')?.focus()}
-                      className="bg-[#17365D] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-900"
-                    >
-                      Register a Complaint
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById('track-ref-input')?.focus()}
-                      className="border border-[#17365D] bg-white px-4 py-2 text-xs font-semibold text-[#17365D] hover:bg-slate-50"
-                    >
-                      Track Your Complaint
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('officer')}
-                      className="border border-[#138808] bg-white px-4 py-2 text-xs font-semibold text-[#138808] hover:bg-emerald-50"
-                    >
-                      Officer Portal
-                    </button>
+
+                  <div className="flex justify-center lg:col-span-6 lg:justify-end">
+                    <CitizenBridgeIllustration />
                   </div>
+                </div>
+
+                {/* Curved White Lower Section */}
+                <div className="relative z-10 -mt-8 bg-white px-6 pb-8 pt-6 text-[#252A31] lg:px-10" style={{ borderTopLeftRadius: '48px' }}>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('complaint-input')?.focus()}
+                    className="w-full max-w-md rounded-2xl bg-[#E58A26] p-6 text-left text-[#142B45] shadow-md transition-transform hover:-translate-y-0.5"
+                  >
+                    <h2 className="font-display text-lg font-bold">JanSetu — Citizen Services</h2>
+                    <p className="mt-1.5 text-xs font-medium text-[#142B45]/90">
+                      Report civic problems, track complaints and connect directly with the responsible government departments.
+                    </p>
+                    <div className="mt-3 text-xs font-bold">Explore Citizen Services →</div>
+                  </button>
                 </div>
               </section>
 
@@ -471,6 +516,24 @@ export default function App() {
                     />
                   )}
 
+                  {activeTab === 'central' && (
+                    <CentralAdminDashboard
+                      tickets={appState.tickets}
+                      departments={appState.departments}
+                      metrics={appState.metrics}
+                      onOpenDepartments={() => setActiveTab('departments')}
+                      onOpenQueue={() => setActiveTab('officer')}
+                    />
+                  )}
+
+                  {activeTab === 'map' && (
+                    <GrievanceMapView tickets={appState.tickets} incidentGroups={appState.incident_groups} />
+                  )}
+
+                  {activeTab === 'departments' && (
+                    <DepartmentManagementView departments={appState.departments} />
+                  )}
+
                   {activeTab === 'incidents' && (
                     <IncidentGroupsView
                       incidentGroups={appState.incident_groups}
@@ -525,6 +588,7 @@ export default function App() {
           </div>
         </footer>
       </div>
+      <ChatWidget />
     </div>
   );
 }

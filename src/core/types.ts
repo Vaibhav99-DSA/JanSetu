@@ -29,6 +29,37 @@ export interface GrievanceCategory {
   description: string;
 }
 
+export type UserRole =
+  | 'citizen'
+  | 'department_officer'
+  | 'department_admin'
+  | 'central_admin'
+  | 'super_admin';
+
+export interface DepartmentOfficerProfile {
+  officer_id: string;
+  name: string;
+  email: string;
+  department_id: string;
+  role: Extract<UserRole, 'department_officer' | 'department_admin'>;
+  wards: string[];
+  expertise_categories: string[];
+  available: boolean;
+  active_workload: number;
+}
+
+export interface ComplaintIntelligenceResult {
+  issueType: string;
+  departmentId: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  urgency: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  confidence: number;
+  requiresClarification: boolean;
+  missingInformation: string[];
+  summary: string;
+  reason: string;
+}
+
 export interface Department {
   department_id: string;
   department_name: string;
@@ -57,6 +88,9 @@ export interface HistoricalGrievance {
 }
 
 export interface DraftComplaint {
+  latitude?: number | null;
+  longitude?: number | null;
+  ward?: string;
   draft_id: string;
   language: SupportedLanguage;
   raw_text: string;
@@ -126,6 +160,8 @@ export interface SlaPrediction {
 }
 
 export interface IncidentGroup {
+  latitude?: number | null;
+  longitude?: number | null;
   incident_id: string;
   title: string;
   category_id: string;
@@ -217,6 +253,9 @@ export interface EscalationEvent {
 }
 
 export interface Ticket {
+  latitude?: number | null;
+  longitude?: number | null;
+  ward?: string;
   ref_number: string;
   citizen_id?: string;
   submission_mode?: 'registered' | 'anonymous';
@@ -503,6 +542,10 @@ export interface HotspotReviewRecord {
 }
 
 export interface RecurringHotspot {
+  latitude?: number | null;
+  longitude?: number | null;
+  spatial_clustered?: boolean;
+  radius_meters?: number;
   hotspot_id: string;
   taluka: string;
   locality: string;
