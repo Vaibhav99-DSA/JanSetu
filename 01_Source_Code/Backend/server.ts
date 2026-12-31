@@ -131,16 +131,19 @@ function requireCitizenAuth(
 
 function setCitizenCookie(res: express.Response, token: string, maxAgeSec: number) {
   const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = isProd ? 'SameSite=None; Secure' : 'SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
-    `${CITIZEN_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isProd ? '; Secure' : ''}`,
+    `${CITIZEN_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; ${sameSite}; Max-Age=${maxAgeSec}`,
   );
 }
 
 function clearCitizenCookie(res: express.Response) {
+  const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = isProd ? 'SameSite=None; Secure' : 'SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
-    `${CITIZEN_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+    `${CITIZEN_COOKIE_NAME}=; Path=/; HttpOnly; ${sameSite}; Max-Age=0`,
   );
 }
 
